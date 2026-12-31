@@ -426,9 +426,13 @@ test('群聊卡片参与 bot 徽章点击：跳该群详情 + 时间线按该 bo
   const badgeBtn = view.findAll({ type: 'Button' }).find((b) => b.text === '项目经理')
   assert.ok(badgeBtn, '参与 bot 应渲染为可点击 Button')
   assert.equal(badgeBtn!.props.variant, 'outline', '药丸观感按钮 variant=outline（非 ghost 文本态）')
-  assert.equal(badgeBtn!.props.tone, 'neutral')
+  assert.equal(badgeBtn!.props.tone, 'neutral', 'idle 状态 → neutral（与 P2 Bot 活动流同色）')
   assert.equal(badgeBtn!.props.size, 'sm')
   assert.ok(String(badgeBtn!.props.tooltip ?? '').includes('项目经理'), 'tooltip 保留')
+  // 状态着色：working 的 bot 徽章应为 success（与 BotStream 状态 Badge 同色）
+  const workingBtn = view.findAll({ type: 'Button' }).find((b) => b.text === 'glm一线程序员阿文')
+  assert.ok(workingBtn, '阿文徽章按钮存在')
+  assert.equal(workingBtn!.props.tone, 'success', 'working → success，与 P2 状态徽标一致')
   await view.press({ text: '项目经理' })
   await view.settled()
 
@@ -449,4 +453,40 @@ test('群聊卡片参与 bot 徽章点击：跳该群详情 + 时间线按该 bo
   assert.ok(!text.includes('已筛选：'), '清除后不再显示筛选提示')
   assert.ok(text.includes('最近请求：继续'), '清除后其他 bot 条目恢复')
   assert.ok(text.includes('最新回复：派单完成，质检员已接单'), '清除后选中 bot 条目仍在')
+})
+
+
+test('参与 bot 徽章着色：按快照状态取色，无 bot 数据时回落 neutral', async () => {
+  const snap = normalSnapshot('nas3143')
+  // 移除其中一个 bot 的实时状态（模拟快照缺该 bot）→ 徽章应回落 neutral
+  snap.bots = snap.bots.filter((b) => b.botName !== '项目经理')
+  // 另造一个 needs_you 状态 bot 参与群聊
+  snap.bots.push({
+    botName: '质量控制',
+    status: 'needs_you',
+    contextSummary: null,
+    lastKnownActivityAt: 1000,
+    paused: false,
+  } as any)
+  snap.groups[0].participants.push({
+    botName: '质量控制',
+    lastActivityAt: 1000,
+    turnState: 'settled',
+    lastSaid: '等待拍板',
+    lastAsked: null,
+    home: false,
+    closed: false,
+  })
+  const { host } = monitorHost([env('nas3143', 'nas3143', 'online')], { nas3143: snap })
+  view = await mount(panel, { host })
+  await view.settled()
+  const btns = view.findAll({ type: 'Button' })
+  const missing = btns.find((b) => b.text === '项目经理')
+  assert.ok(missing, '缺数据的 bot 徽章仍渲染')
+  assert.equal(missing!.props.tone, 'neutral', '快照无该 bot → neutral')
+  const needs = btns.find((b) => b.text === '质量控制')
+  assert.ok(needs, 'needs_you bot 徽章存在')
+  assert.equal(needs!.props.tone, 'warning', 'needs_you → warning（与 P2 状态徽标一致）')
+  const working = btns.find((b) => b.text === 'glm一线程序员阿文')
+  assert.equal(working!.props.tone, 'success', 'working → success')
 })
