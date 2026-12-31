@@ -16,6 +16,7 @@ import {
   type OrcaNode,
   type PanelContext,
 } from 'orca'
+import type { ReadOnlyAuditStats } from './types'
 import { TopBar } from './panel/TopBar'
 import { GroupFeed } from './panel/GroupFeed'
 import { BotStream } from './panel/BotStream'
@@ -151,11 +152,13 @@ function TwoColumn({ left, right }: { left: OrcaNode; right: OrcaNode }) {
 function AuditFooter() {
   const stats = read(auditStats)
   if (!stats) return null
+  // 审计计数拆分（fix/audit-counter）：runtimeErrors 为可选字段，旧 worker 无此字段时按 0 展示
+  const runtimeErrors = (stats as ReadOnlyAuditStats & { runtimeErrors?: number }).runtimeErrors ?? 0
   return (
     <Row wrap gap="xs" align="center">
       <Badge tone="neutral">只读审计</Badge>
       <Text size="xs" muted>
-        读取 {stats.totalReads} 次 · 拦截违规 {stats.blockedViolations} 次 · 写操作 {stats.writeCount} 次
+        读取 {stats.totalReads} 次 · 拦截违规 {stats.blockedViolations} 次 · 运行时失败 {runtimeErrors} 次 · 写操作 {stats.writeCount} 次
       </Text>
     </Row>
   )
