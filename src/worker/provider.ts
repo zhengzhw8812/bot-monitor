@@ -72,16 +72,28 @@ export class CliEnvironmentProvider implements MonitorDataProvider {
     return (anyJ.result ?? anyJ) as RawJson
   }
 
+  /**
+   * 环境列表：固定前置「本机」条目（environmentId="local"，CLI 合法选择器
+   * `--environment local`），其后为已配对的远程环境（orca environment list 只返回远程）。
+   * 本机条目恒存在——远程列表拉取失败时也至少返回本机，避免面板无主机可选。
+   */
   async listEnvironments(_signal?: AbortSignal): Promise<EnvironmentSummary[]> {
-    const result = await this.call({ command: 'environment.list' })
-    const envs = Array.isArray(result.environments) ? result.environments : []
-    return envs
-      .map((e: RawJson) => ({
-        environmentId: String(e.id ?? e.environmentId ?? e.name ?? ''),
-        environmentName: String(e.label ?? e.name ?? e.id ?? e.environmentId ?? ''),
-        health: 'online' as const,
-      }))
-      .filter((e: EnvironmentSummary) => e.environmentId !== '')
+    const local: EnvironmentSummary = { environmentId: 'local', environmentName: '本机', health: 'online' }
+    let remotes: EnvironmentSummary[] = []
+    try {
+      const result = await this.call({ command: 'environment.list' })
+      const envs = Array.isArray(result.environments) ? result.environments : []
+      remotes = envs
+        .map((e: RawJson) => ({
+          environmentId: String(e.id ?? e.environmentId ?? e.name ?? ''),
+          environmentName: String(e.label ?? e.name ?? e.id ?? e.environmentId ?? ''),
+          health: 'online' as const,
+        }))
+        .filter((e: EnvironmentSummary) => e.environmentId !== '' && e.environmentId !== 'local')
+    } catch {
+      remotes = []
+    }
+    return [local, ...remotes]
   }
 
   async fetchDirectory(envId: string, _signal?: AbortSignal): Promise<RawJson> {

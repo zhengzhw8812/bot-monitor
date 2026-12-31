@@ -2,7 +2,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { CliEnvironmentProvider } from '../../src/worker/provider'
-import type { ReadOnlyRequest, ReadOnlyResult } from '../../src/worker/readonly-cli'
+import { buildReadOnlyArgv, type ReadOnlyRequest, type ReadOnlyResult } from '../../src/worker/readonly-cli'
 import { MonitorScheduler } from '../../src/worker/scheduler'
 import type { EnvironmentSummary, HostSnapshot } from '../../src/types'
 
@@ -173,5 +173,68 @@ describe('scheduler 传递 bot 名录给 tasks 通道', () => {
     const snap: HostSnapshot = await s.refresh('envA')
     assert.deepEqual(seenBots, ['b1', 'b2'])
     assert.equal(snap.sync.health, 'online')
+  })
+})
+
+describe('listEnvironments 本机选项（feat/local-host）', () => {
+  it('固定前置本机条目，其后为已配对远程环境', async () => {
+    const { calls, runCli } = fakeRun((req) => {
+      if (req.command === 'environment.list') {
+        return {
+          ok: true,
+          result: {
+            environments: [
+              { id: '92929e39-6840-45bc-8703-42a32f95985d', label: 'debian-code' },
+              { id: 'e1', name: 'nas3143' },
+            ],
+          },
+        }
+      }
+      return { ok: true, result: {} }
+    })
+    const p = new CliEnvironmentProvider({ runCli })
+    const envs = await p.listEnvironments()
+    assert.equal(calls[0].command, 'environment.list')
+    assert.deepEqual(envs[0], { environmentId: 'local', environmentName: '本机', health: 'online' })
+    assert.deepEqual(
+      envs.map((e) => e.environmentId),
+      ['local', '92929e39-6840-45bc-8703-42a32f95985d', 'e1'],
+    )
+    assert.equal(envs[1].environmentName, 'debian-code')
+  })
+
+  it('远程列表为空/失败时仍返回本机', async () => {
+    const empty = fakeRun(() => ({ ok: true, result: { environments: [] } }))
+    const p1 = new CliEnvironmentProvider({ runCli: empty.runCli })
+    const e1 = await p1.listEnvironments()
+    assert.deepEqual(e1.map((e) => e.environmentId), ['local'])
+
+    const bad = fakeRun(() => ({ ok: false, error: { code: 'invalid_argument', message: 'boom' } }))
+    const p2 = new CliEnvironmentProvider({ runCli: bad.runCli })
+    const e2 = await p2.listEnvironments()
+    assert.deepEqual(e2.map((e) => e.environmentId), ['local'])
+  })
+
+  it('environmentId="local" 透传为 --environment local（directory/activity/tasks）', async () => {
+    const { calls, runCli } = fakeRun((req) => {
+      if (req.command === 'bot.list') return { ok: true, result: { bots: [{ name: 'b1' }] } }
+      if (req.command === 'worktree.ps') return { ok: true, result: { worktrees: [] } }
+      if (req.command === 'bot.chats') return { ok: true, result: { chats: [] } }
+      if (req.command === 'bot.item.list') return { ok: true, result: { items: [] } }
+      if (req.command === 'bot.work.list') return { ok: true, result: { items: [], botName: 'b1' } }
+      return { ok: true, result: {} }
+    })
+    const p = new CliEnvironmentProvider({ runCli })
+    await p.fetchDirectory('local')
+    await p.fetchActivity('local', ['b1'])
+    await p.fetchTasks('local', ['b1'])
+    // 所有 CLI 调用均以 environmentId="local" 透传（Guard 校验通过、argv 生成合法）
+    for (const c of calls) {
+      assert.equal(c.environmentId, 'local', `${c.command} 应透传 local`)
+    }
+    assert.ok(calls.length >= 5)
+    // 生成的 argv 里 --environment 后紧跟 local
+    const built = buildReadOnlyArgv({ command: 'bot.list', environmentId: 'local' })
+    assert.deepEqual(built.argv, ['bot', 'list', '--environment', 'local', '--json'])
   })
 })
