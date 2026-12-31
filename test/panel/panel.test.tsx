@@ -513,4 +513,10 @@ test('A1 按群着色纯函数：waitingOn 点名 bot → warning；执行中优
   const gNeeds = { ...base, activeBots: [], waitingOn: '待主人拍板' }
   assert.equal(participantTone(gNeeds, '阿文'), 'neutral')
   assert.deepEqual(groupStatusSummary(gNeeds), { tone: 'warning', text: '● 待主人拍板' })
+  // 含空格 bot 名不被分隔符误切（P3 边角修复）
+  const gSpace = { ...base, activeBots: [], waitingOn: '等待 Bot Alpha、gamma' }
+  assert.equal(participantTone(gSpace, 'Bot Alpha'), 'warning', '含空格 bot 名应整体命中')
+  assert.equal(participantTone(gSpace, 'Bot'), 'neutral', '不应被空格切成碎片误染')
+  assert.equal(participantTone(gSpace, 'gamma'), 'warning')
+  assert.deepEqual(groupStatusSummary(gSpace), { tone: 'warning', text: '● 等待 Bot Alpha、gamma' })
 })

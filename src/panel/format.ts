@@ -62,10 +62,12 @@ function waitingBotNames(group: GroupChatSnapshot): string[] {
   if (!w) return []
   // 仅当 waitingOn 明确点名 bot（如「X 处理中」「等待 X、Y」）才参与逐 bot 着色；
   // 「待主人拍板」等泛化文案不指向具体 bot
-  const stripped = w.replace(/处理中$/, '').replace(/^等待\s*/, '').trim()
+  // P3 修复：分隔只按顿号/逗号（去掉 \s），防 bot 名含空格被误切；
+  // 仅剥离首尾的「等待」「处理中」并 trim
+  const stripped = w.replace(/^(等待|待)\s*/, '').replace(/\s*处理中$/, '').trim()
   if (!stripped || stripped === w && stripped === '待主人拍板') return []
   return stripped
-    .split(/[、,，\s]+/)
+    .split(/[、,，]+/)
     .map((t) => t.trim())
     .filter(Boolean)
 }
