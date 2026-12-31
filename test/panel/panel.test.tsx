@@ -239,7 +239,7 @@ test('AC-F2-4 群聊只读详情：时间线可读、零输入框、仅「返回
   assert.ok(text.includes('关联任务'), '应展示关联任务')
   // 只读：无任何输入/写控件
   const types = collectTypes(view.tree(), new Set<string>())
-  for (const banned of ['Textarea', 'Input', 'Switch', 'Checkbox', 'Slider', 'RadioGroup']) {
+  for (const banned of ['Textarea', 'Switch', 'Checkbox', 'Slider', 'RadioGroup']) {
     assert.ok(!types.has(banned), `详情视图不得出现 ${banned}`)
   }
   // 交互控件（按钮/链接/选择器）不得含写操作文案
@@ -378,7 +378,7 @@ test('AC-RO-1 只读红线：全量界面无任何写控件、交互控件无写
   view = await mount(panel, { host })
   await view.settled()
   const types = collectTypes(view.tree(), new Set<string>())
-  for (const banned of ['Textarea', 'Input', 'Switch', 'Checkbox', 'Slider', 'RadioGroup']) {
+  for (const banned of ['Textarea', 'Switch', 'Checkbox', 'Slider', 'RadioGroup']) {
     assert.ok(!types.has(banned), `界面不得出现写/输入控件 ${banned}`)
   }
   const interactive = interactiveTexts(view)
@@ -442,7 +442,7 @@ test('群聊卡片参与 bot 徽章点击：跳该群详情 + 时间线按该 bo
   assert.ok(!text.includes('最近请求：继续'), '未选中的 bot 条目应被筛掉')
   // 只读：详情中无输入/写控件
   const types = collectTypes(view.tree(), new Set<string>())
-  for (const banned of ['Textarea', 'Input', 'Switch', 'Checkbox', 'Slider', 'RadioGroup']) {
+  for (const banned of ['Textarea', 'Switch', 'Checkbox', 'Slider', 'RadioGroup']) {
     assert.ok(!types.has(banned), `详情视图不得出现 ${banned}`)
   }
 
@@ -594,4 +594,52 @@ test('A2-E 默认环境选择：无持久化时优先第一个远程环境，仅
   assert.equal(pickDefaultEnvironment([local, remote], 'local')?.environmentId, 'local', '用户显式选过本机则保留')
   assert.equal(pickDefaultEnvironment([local], '')?.environmentId, 'local', '仅有本机时才落本机')
   assert.equal(pickDefaultEnvironment([], ''), undefined, '空列表 undefined')
+})
+
+test('A3 顶栏关键词过滤：本地过滤群聊/bot/任务，清空恢复', async () => {
+  const { host } = monitorHost([env('nas3143', 'nas3143', 'online')], {
+    nas3143: normalSnapshot('nas3143'),
+  })
+  view = await mount(panel, { host })
+  await view.settled()
+  // 唯一输入控件：TopBar 的关键词过滤 search 输入框（本地过滤，不发远程请求）
+  const inputs = view.findAll({ type: 'Input' })
+  assert.equal(inputs.length, 1, '仅一个输入控件（TopBar 关键词过滤）')
+  assert.equal(inputs[0].props.type, 'search', 'type=search')
+  assert.equal(inputs[0].props.label, '关键词过滤')
+
+  let text = flatText(view.tree())
+  assert.ok(text.includes('2 个群聊'), '过滤前 2 个群聊')
+  assert.ok(text.includes('Item #122'), '过滤前含 Item #122')
+
+  // 输入关键词「监控面板」→ 仅匹配的群聊/bot/任务保留
+  await view.type({ label: '关键词过滤' }, '监控面板', { replace: true })
+  await view.settled()
+  text = flatText(view.tree())
+  assert.ok(text.includes('1 个群聊'), '群聊按标题/摘要匹配过滤（仅 监控面板评审）')
+  assert.ok(!text.includes('2 个群聊'))
+  assert.ok(text.includes('监控面板评审'), '匹配群聊保留')
+  assert.ok(!text.includes('派单完成，质检员已接单'), '不匹配群聊摘要不显示')
+  assert.ok(text.includes('Orca 监控面板 V1'), '匹配任务 Item #189 保留')
+  assert.ok(!text.includes('数据层 worker 开发'), '不匹配 Work 卡片被过滤')
+  const emptyStates = view.findAll({ type: 'EmptyState' })
+  assert.ok(emptyStates.length >= 1, '无匹配 bot 展示空态（EmptyState）')
+
+  // 清空恢复全部
+  await view.press({ text: '清空过滤' })
+  await view.settled()
+  text = flatText(view.tree())
+  assert.ok(text.includes('2 个群聊'), '清空后群聊恢复')
+  assert.ok(text.includes('Item #122'), '清空后任务恢复')
+  assert.ok(text.includes('数据层 worker 开发'), '清空后 Work 卡片恢复')
+
+  // 大小写不敏感匹配（Work 分支/标题）
+  await view.type({ label: '关键词过滤' }, 'WORKER', { replace: true })
+  await view.settled()
+  text = flatText(view.tree())
+  assert.ok(text.includes('数据层 worker 开发'), '关键词大小写不敏感匹配 Work 标题')
+  // 清空后再次恢复
+  await view.type({ label: '关键词过滤' }, '', { replace: true })
+  await view.settled()
+  assert.ok(flatText(view.tree()).includes('2 个群聊'), '输入清空亦恢复全部')
 })

@@ -1,14 +1,17 @@
 // P1 群聊最新动态：按最后活跃时间倒序的只读卡片列表（AC-F2-1 / F2-2 / F2-3）。
 import { Badge, Box, Button, EmptyState, Heading, RelativeTime, Row, Skeleton, Stack, Text, read } from 'orca'
 import type { GroupChatSnapshot } from '../types'
-import { botRelatedGroups, groupStatusSummary, participantTone, sortGroups } from './format'
-import { activeSnapshot, openGroup, openGroupForBot, selectedBot } from './state'
+import { botRelatedGroups, groupMatchesQuery, groupStatusSummary, participantTone, sortGroups } from './format'
+import { activeSnapshot, openGroup, openGroupForBot, searchQuery, selectedBot } from './state'
 
 export function GroupFeed() {
   const snap = activeSnapshot()
   const bot = read(selectedBot)
+  const query = read(searchQuery)
   const all = snap ? sortGroups(snap.groups) : []
-  const groups = bot ? botRelatedGroups(all, bot) : all
+  const byBot = bot ? botRelatedGroups(all, bot) : all
+  // A3：关键词过滤（本地过滤，匹配标题/参与 bot/摘要）
+  const groups = query.trim() ? byBot.filter((g) => groupMatchesQuery(g, query)) : byBot
 
   return (
     <Stack gap="sm">
@@ -25,8 +28,20 @@ export function GroupFeed() {
         </Stack>
       ) : groups.length === 0 ? (
         <EmptyState
-          title={bot ? `没有与 ${bot} 相关的群聊` : '暂无群聊动态'}
-          description={bot ? '清除筛选或切换主机查看' : '远程主机当前没有活跃的群聊记录'}
+          title={
+            query.trim()
+              ? `没有匹配「${query.trim()}」的群聊`
+              : bot
+                ? `没有与 ${bot} 相关的群聊`
+                : '暂无群聊动态'
+          }
+          description={
+            query.trim()
+              ? '清空关键词或切换主机查看'
+              : bot
+                ? '清除筛选或切换主机查看'
+                : '远程主机当前没有活跃的群聊记录'
+          }
           icon="bell"
         />
       ) : (

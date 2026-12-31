@@ -248,6 +248,62 @@ export function selectTaskCards(
 /** 已完成折叠：默认只展示最近 10 条（AC-F4-4）。 */
 export const DONE_VISIBLE_LIMIT = 10
 
+// ── A3：顶栏关键词过滤（本地过滤纯函数；空串/空白 = 全部匹配）──────────────
+
+export function normalizeQuery(q: string | null | undefined): string {
+  return (q ?? '').trim().toLowerCase()
+}
+
+/** 群聊匹配：标题 / 参与 bot / 最新摘要（发言人与文本）/ 状态文案。 */
+export function groupMatchesQuery(group: GroupChatSnapshot, query: string): boolean {
+  const needle = normalizeQuery(query)
+  if (!needle) return true
+  const hay = [
+    group.title,
+    group.waitingOn ?? '',
+    group.latestPreview?.speaker ?? '',
+    group.latestPreview?.text ?? '',
+    ...(group.participants ?? []).map((p) => p.botName),
+    ...(group.activeBots ?? []),
+  ]
+    .join(' ')
+    .toLowerCase()
+  return hay.includes(needle)
+}
+
+/** Bot 匹配：名称 / 上下文摘要 / 状态标签。 */
+export function botMatchesQuery(bot: BotActivitySnapshot, query: string): boolean {
+  const needle = normalizeQuery(query)
+  if (!needle) return true
+  const hay = [bot.botName, bot.contextSummary ?? '', botStatusLabel(bot.status, bot.paused)].join(' ').toLowerCase()
+  return hay.includes(needle)
+}
+
+/** 任务卡片匹配：Item 标题/编号/负责人/群名/问题/等待说明；Work 标题/ID/bot/分支/PR。 */
+export function taskCardMatchesQuery(card: TaskCardView, query: string): boolean {
+  const needle = normalizeQuery(query)
+  if (!needle) return true
+  const parts: string[] = []
+  if (card.item) {
+    const it = card.item
+    parts.push(
+      it.title,
+      `#${it.itemNumber}`,
+      it.ownerName ?? '',
+      it.assigneeName ?? '',
+      it.chatTitle ?? '',
+      it.question ?? '',
+      it.wait ?? '',
+      ...it.links.map((l) => `${l.label} ${l.url}`),
+    )
+  }
+  if (card.work) {
+    const w = card.work
+    parts.push(w.title, w.workId, w.botName ?? '', w.branch ?? '', w.linkedPRUrl ?? '')
+  }
+  return parts.join(' ').toLowerCase().includes(needle)
+}
+
 export function splitDone(cards: readonly TaskCardView[]): { active: TaskCardView[]; done: TaskCardView[] } {
   const active: TaskCardView[] = []
   const done: TaskCardView[] = []

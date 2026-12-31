@@ -1,5 +1,5 @@
 // 顶栏：远程主机选择器 + 只读徽标 + 同步态/上次同步时间 + 四档刷新 + 异常提示 + 联动筛选条。
-import { Badge, Button, Callout, IconButton, Row, Select, Stack, Text, read } from 'orca'
+import { Badge, Button, Callout, IconButton, Input, Row, Select, Stack, Text, read } from 'orca'
 import type { PollIntervalSec } from '../types'
 import { clockTime, syncLabel, syncTone } from './format'
 import {
@@ -9,9 +9,11 @@ import {
   pollIntervalSec,
   refreshError,
   refreshNow,
+  searchQuery,
   selectEnvironment,
   selectedBot,
   setPollInterval,
+  setSearchQuery,
   snapshots,
   syncing,
 } from './state'
@@ -30,6 +32,7 @@ export function TopBar() {
   const refreshing = read(syncing)
   const interval = read(pollIntervalSec)
   const bot = read(selectedBot)
+  const query = read(searchQuery)
   const refreshErr = read(refreshError)
   const health = snap ? snap.sync.health : 'idle'
   const lastSync = snap ? snap.sync.lastSuccessAt : null
@@ -48,6 +51,23 @@ export function TopBar() {
             onChange={(v) => void selectEnvironment(v)}
           />
           <Badge tone="accent">只读监控</Badge>
+        </Row>
+        <Row gap="xs" align="center" wrap>
+          {/* A3：顶栏关键词过滤（唯一输入控件：本地过滤，不发任何远程请求） */}
+          <Input
+            label="关键词过滤"
+            labelHidden
+            type="search"
+            placeholder="过滤群聊 / bot / 任务…"
+            value={query}
+            maxLength={80}
+            onChange={(v) => setSearchQuery(v)}
+          />
+          {query ? (
+            <Button size="sm" variant="ghost" onPress={() => setSearchQuery('')}>
+              清空过滤
+            </Button>
+          ) : null}
         </Row>
         <Row gap="sm" align="center" wrap>
           <Badge tone={refreshing ? 'accent' : syncTone(health)}>

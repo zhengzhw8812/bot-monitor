@@ -1,6 +1,7 @@
 // 面板侧只读静态审计（AC-RO-1 / AC-RO-2 前端面）：
 // 1) 面板源码不得直连 CLI / 网络（无 child_process、node:http、fetch、XMLHttpRequest）；
-// 2) 不得使用任何写/输入控件（Textarea/Input/Switch/Checkbox/Slider/RadioGroup）；
+// 2) 不得使用任何写控件（Textarea/Switch/Checkbox/Slider/RadioGroup）；Input 仅允许 TopBar 的
+//    type="search" 本地关键词过滤框（A3，唯一输入控件，不发任何远程请求）；
 // 3) 只允许经 protocol.ts 声明的 7 个只读 monitor.* 请求（不绕过协议、不发明方法）；
 // 4) 只从 'orca' / 相对路径导入（无裸包依赖）。
 import { assert, test } from 'orca/testing'
@@ -25,7 +26,7 @@ test('只读静态审计：面板源码无 CLI/网络直连、无写控件、只
   assert.ok(sources.length >= 8, '应扫描到面板源码文件')
 
   const bannedImports = /child_process|node:http|from\s+['"]https?['"]|XMLHttpRequest|\bfetch\s*\(/
-  const bannedControls = /\b(Textarea|Switch|Checkbox|Slider|RadioGroup)\b|<\s*Input\b/
+  const bannedControls = /\b(Textarea|Switch|Checkbox|Slider|RadioGroup)\b/
   const allowedRequests = new Set([
     'monitor.listEnvironments',
     'monitor.getSnapshot',
@@ -38,7 +39,14 @@ test('只读静态审计：面板源码无 CLI/网络直连、无写控件、只
 
   for (const { file, text } of sources) {
     assert.ok(!bannedImports.test(text), `${file} 不得直连 CLI/网络`)
-    assert.ok(!bannedControls.test(text), `${file} 不得使用写/输入控件`)
+    assert.ok(!bannedControls.test(text), `${file} 不得使用写控件`)
+    // A3：Input 仅允许出现在 TopBar 且必须是 type="search" 本地过滤框
+    if (/<\s*Input\b/.test(text)) {
+      assert.ok(file.endsWith('src/panel/TopBar.tsx'), `Input（关键词过滤）仅允许在 TopBar: ${file}`)
+      const inputs = [...text.matchAll(/<\s*Input\b[\s\S]{0,240}?\/>/g)]
+      assert.equal(inputs.length, 1, `${file} 仅允许一个关键词过滤 Input`)
+      assert.ok(/type="search"/.test(inputs[0][0]), 'Input 必须是 type="search"（本地过滤）')
+    }
     // 所有 plugin.request('...') 必须是协议声明的只读方法
     for (const m of text.matchAll(/plugin\.request\(\s*['"]([^'"]+)['"]/g)) {
       assert.ok(allowedRequests.has(m[1]), `${file} 请求了未声明的协议方法: ${m[1]}`)

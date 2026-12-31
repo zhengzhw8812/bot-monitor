@@ -24,6 +24,7 @@ import {
   isDoneStatus,
   selectTaskCards,
   splitDone,
+  taskCardMatchesQuery,
   taskStatusLabel,
   taskStatusTone,
   type StatusFilter,
@@ -35,6 +36,7 @@ import {
   doneOpen,
   itemDetail,
   loadItemDetail,
+  searchQuery,
   selectedBot,
   statusFilter,
   typeFilter,
@@ -62,7 +64,10 @@ export function TaskBoard() {
   const bot = read(selectedBot)
   const open = read(doneOpen)
 
-  const allCards = snap ? selectTaskCards(snap, { type, status: 'all', bot }) : []
+  const query = read(searchQuery)
+  const baseCards = snap ? selectTaskCards(snap, { type, status: 'all', bot }) : []
+  // A3：关键词过滤（本地过滤，匹配 Item/Work 标题与摘要字段）
+  const allCards = query.trim() ? baseCards.filter((c) => taskCardMatchesQuery(c, query)) : baseCards
   const filtered =
     status === 'all'
       ? allCards
