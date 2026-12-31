@@ -182,6 +182,10 @@ export function isDoneStatus(status: TaskStatus): boolean {
 }
 
 /** 群聊按最后活跃时间倒序（AC-F2-1）。 */
+export function sortGroups(groups: readonly GroupChatSnapshot[]): GroupChatSnapshot[] {
+  return [...groups].sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+}
+
 /** V1.2 B1：置顶群排在最前（置顶组内仍按 lastActivityAt 倒序，其余保持原排序）。 */
 export function sortGroupsWithPins(
   groups: readonly GroupChatSnapshot[],
@@ -193,10 +197,6 @@ export function sortGroupsWithPins(
   const top = sorted.filter((g) => pinSet.has(g.groupKey))
   const rest = sorted.filter((g) => !pinSet.has(g.groupKey))
   return [...top, ...rest]
-}
-
-export function sortGroups(groups: readonly GroupChatSnapshot[]): GroupChatSnapshot[] {
-  return [...groups].sort((a, b) => b.lastActivityAt - a.lastActivityAt)
 }
 
 /** Bot 按状态权重降序，同权重按最近活跃时间降序（AC-F3-2）。 */
