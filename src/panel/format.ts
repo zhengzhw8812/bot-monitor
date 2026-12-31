@@ -135,6 +135,7 @@ export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   planned: '待办',
   done: '已完成',
   cancelled: '已取消',
+  failed: '失败',
   unknown: '未知',
 }
 
@@ -150,6 +151,8 @@ export function taskStatusTone(status: TaskStatus): Tone {
       return 'accent'
     case 'done':
       return 'success'
+    case 'failed':
+      return 'danger'
     case 'waiting':
     case 'planned':
     case 'cancelled':

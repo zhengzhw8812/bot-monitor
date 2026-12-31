@@ -257,6 +257,10 @@ export function mapTaskStatus(raw: unknown): import('../types').TaskStatus {
     case 'canceled':
     case 'stopped':
       return 'cancelled'
+    case 'failed':
+    case 'failure':
+    case 'error':
+      return 'failed'
     case 'unverifiable':
     default:
       return 'unknown'

@@ -520,3 +520,78 @@ test('A1 按群着色纯函数：waitingOn 点名 bot → warning；执行中优
   assert.equal(participantTone(gSpace, 'gamma'), 'warning')
   assert.deepEqual(groupStatusSummary(gSpace), { tone: 'warning', text: '● 等待 Bot Alpha、gamma' })
 })
+
+test('A2-A 新动态标识：lastActivityAt 在 5 分钟内标题旁显示 accent 圆点 +「刚刚」', async () => {
+  const snap = normalSnapshot('nas3143')
+  snap.groups[0].lastActivityAt = Date.now() - 60_000 // 1 分钟前 → 新动态
+  snap.groups[1].lastActivityAt = Date.now() - 30 * 60_000 // 30 分钟前 → 无
+  const { host } = monitorHost([env('nas3143', 'nas3143', 'online')], { nas3143: snap })
+  view = await mount(panel, { host })
+  await view.settled()
+  const text = flatText(view.tree())
+  assert.ok(text.includes('●'), '新动态群聊标题旁应有 accent 圆点')
+  assert.ok(text.includes('刚刚'), '新动态群聊应有「刚刚」强调')
+  const dots = view.findAll({ type: 'Text' }).filter((t) => t.text === '●')
+  assert.equal(dots.length, 1, '仅 5 分钟内的群聊显示圆点（另一个 30 分钟前的不显示）')
+  assert.equal(dots[0].props.tone, 'accent', '圆点 accent 色')
+})
+
+test('A2-F failed 独立状态：TaskStatus failed 展示「失败」danger 标签', async () => {
+  const { mapTaskStatus } = await import('../../src/worker/provider')
+  const { TASK_STATUS_LABEL, taskStatusTone, taskStatusLabel } = await import('../../src/panel/format')
+  assert.equal(mapTaskStatus('failed'), 'failed', "mapTaskStatus('failed') → failed")
+  assert.equal(mapTaskStatus('unknown-value'), 'unknown', '未知值仍走 unknown 向后兼容')
+  assert.equal(TASK_STATUS_LABEL.failed, '失败')
+  assert.equal(taskStatusLabel('failed'), '失败')
+  assert.equal(taskStatusTone('failed'), 'danger')
+
+  const snap = normalSnapshot('nas3143')
+  snap.works.push({
+    workId: 'work-failed-1',
+    title: '失败的工作项示例',
+    status: 'failed',
+    botName: 'glm一线程序员阿文',
+    branch: 'feat/fail',
+    linkedPRUrl: null,
+    linkedItemNumber: null,
+    updatedAt: Date.now(),
+  } as any)
+  const { host } = monitorHost([env('nas3143', 'nas3143', 'online')], { nas3143: snap })
+  view = await mount(panel, { host })
+  await view.settled()
+  const text = flatText(view.tree())
+  assert.ok(text.includes('失败的工作项示例'), 'failed work 卡片可见')
+  assert.ok(text.includes('失败'), '展示「失败」标签')
+})
+
+test('A2-D backHome 清除 bot 联动筛选', async () => {
+  const { host } = monitorHost([env('nas3143', 'nas3143', 'online')], {
+    nas3143: normalSnapshot('nas3143'),
+  })
+  view = await mount(panel, { host })
+  await view.settled()
+  await view.press({ text: '筛选相关' })
+  await view.settled()
+  assert.ok(flatText(view.tree()).includes('已筛选：'), '先进入 bot 筛选态')
+  // 进某群详情再返回总览（backHome）
+  await view.press({ text: '查看详情' })
+  await view.settled()
+  await view.press({ text: '← 返回总览' })
+  await view.settled()
+  const text = flatText(view.tree())
+  assert.ok(!text.includes('已筛选：'), 'backHome 应清除 bot 筛选')
+  assert.ok(text.includes('2 个群聊'), '返回后恢复全部群聊')
+})
+
+test('A2-E 默认环境选择：无持久化时优先第一个远程环境，仅本机时选本机', async () => {
+  const { pickDefaultEnvironment } = await import('../../src/panel/state')
+  const local = env('local', '本机', 'online')
+  const remote = env('deb-1', 'debian-code', 'online')
+  const remote2 = env('deb-2', 'nas3143', 'online')
+  assert.equal(pickDefaultEnvironment([local, remote, remote2], '')?.environmentId, 'deb-1', '无持久化 → 第一个远程')
+  assert.equal(pickDefaultEnvironment([remote, local], '')?.environmentId, 'deb-1', '即使本机在列表中也不优先本机')
+  assert.equal(pickDefaultEnvironment([local, remote], 'deb-1')?.environmentId, 'deb-1', '有效持久化保持不变')
+  assert.equal(pickDefaultEnvironment([local, remote], 'local')?.environmentId, 'local', '用户显式选过本机则保留')
+  assert.equal(pickDefaultEnvironment([local], '')?.environmentId, 'local', '仅有本机时才落本机')
+  assert.equal(pickDefaultEnvironment([], ''), undefined, '空列表 undefined')
+})

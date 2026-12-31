@@ -273,7 +273,7 @@ export function buildTasks(
   return { items, works }
 }
 
-const STATUS_ORDER: TaskStatus[] = ['needs_you', 'in_progress', 'waiting', 'planned', 'done', 'cancelled', 'unknown']
+const STATUS_ORDER: TaskStatus[] = ['needs_you', 'in_progress', 'waiting', 'planned', 'done', 'cancelled', 'failed', 'unknown']
 
 /** 任务卡片排序权重（看板默认顺序）。 */
 export function taskStatusRank(s: TaskStatus): number {
