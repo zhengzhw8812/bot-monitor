@@ -1,7 +1,7 @@
 // 面板单测（orca/testing：真实 runtime + mockHost 请求桩）。
 // 覆盖 PRD F1–F6 关键 AC 与只读红线（AC-RO-1）。
 import { afterEach, assert, mockHost, mount, test, type TestPanel } from 'orca/testing'
-import type { EnvironmentSummary, HostSnapshot, ItemDetail } from '../../src/types'
+import type { EnvironmentSummary, HostSnapshot, ItemDetail, ReadOnlyAuditStats } from '../../src/types'
 import {
   emptySnapshot,
   env,
@@ -27,7 +27,12 @@ interface Calls {
   getItemDetail: number[]
 }
 
-function monitorHost(envs: EnvironmentSummary[], snaps: Record<string, HostSnapshot>) {
+function monitorHost(
+  envs: EnvironmentSummary[],
+  snaps: Record<string, HostSnapshot>,
+  // runtimeErrors 为 fix/audit-counter 新增的可选字段（PR #3 合入前 types.ts 尚未含它，这里本地放宽类型）
+  audit?: Partial<ReadOnlyAuditStats> & { runtimeErrors?: number },
+) {
   const pick = (id: string): HostSnapshot => snaps[id] ?? (Object.values(snaps)[0] as HostSnapshot)
   const calls: Calls = { refresh: 0, setPollInterval: [], setVisibility: [], getItemDetail: [] }
   const host = mockHost({
@@ -51,7 +56,8 @@ function monitorHost(envs: EnvironmentSummary[], snaps: Record<string, HostSnaps
         blockedViolations: 0,
         writeCount: 0,
         recent: [],
-      },
+        ...(audit ?? {}),
+      } as ReadOnlyAuditStats,
       'monitor.getItemDetail': ({ environmentId, itemNumber }): ItemDetail | null => {
         calls.getItemDetail.push(itemNumber)
         const snap = pick(environmentId)
@@ -164,6 +170,7 @@ test('F1/F2/F3/F4 正常快照：只读徽标、单主机自动选中、群聊�
   assert.ok(text.includes('数据层 worker 开发'), 'Work 标题')
   assert.ok(text.includes('只读审计'), '只读审计统计')
   assert.ok(text.includes('写操作 0 次'), '审计显示写操作恒 0')
+  assert.ok(text.includes('运行时失败 0 次'), '旧 worker 无 runtimeErrors 字段时按 0 展示（向后兼容）')
 
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.refusals, [])
@@ -378,6 +385,20 @@ test('AC-RO-1 只读红线：全量界面无任何写控件、交互控件无写
   assert.ok(!WRITE_VERB.test(interactive), `交互控件不得含写操作文案: ${interactive}`)
   assert.ok(view.find({ text: '只读监控' }), '顶栏常驻只读徽标')
   assert.deepEqual(view.refusals, [])
+})
+
+test('审计页脚：runtimeErrors 展示「运行时失败 N 次」（与 blockedViolations 分离）', async () => {
+  const { host } = monitorHost(
+    [env('nas3143', 'nas3143', 'online')],
+    { nas3143: normalSnapshot('nas3143') },
+    { blockedViolations: 2, runtimeErrors: 3 },
+  )
+  view = await mount(panel, { host })
+  await view.settled()
+  const text = flatText(view.tree())
+  assert.ok(text.includes('拦截违规 2 次'), '拦截违规按 blockedViolations 展示')
+  assert.ok(text.includes('运行时失败 3 次'), '运行时失败按 runtimeErrors 展示')
+  assert.ok(text.includes('写操作 0 次'), '写操作恒 0')
 })
 
 test('可见性上报：面板隐藏时通知 worker 降频（monitor.setVisibility）', async () => {
