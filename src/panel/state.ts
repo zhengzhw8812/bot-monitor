@@ -28,6 +28,8 @@ export const snapshots = atom<Record<string, HostSnapshot>>({})
 export const pollIntervalSec = atom<PollIntervalSec>('pollIntervalSec', 10, { persist: 'storage' })
 /** Bot 联动筛选（AC-F3-3；null=未筛选）。 */
 export const selectedBot = atom<string | null>('selectedBot', null, { persist: 'plugin' })
+/** A3 顶栏关键词过滤（本地过滤，不落盘；清空即恢复）。 */
+export const searchQuery = atom<string>('searchQuery', '')
 /** 视图：总览 / 群聊只读详情（AC-F2-4）。 */
 export const view = atom<ViewState>('view', { kind: 'home' }, { persist: 'plugin' })
 export const typeFilter = atom<TypeFilter>('typeFilter', 'all')
@@ -131,6 +133,11 @@ export function selectBot(botName: string): void {
 
 export function clearBotFilter(): void {
   set(selectedBot, null)
+}
+
+/** A3：设置关键词过滤（空串恢复全部）。 */
+export function setSearchQuery(q: string): void {
+  set(searchQuery, q)
 }
 
 export function openGroup(groupKey: string): void {
