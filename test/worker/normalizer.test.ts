@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {
   aggregateGroups,
   buildTasks,
+  repoNameOf,
   cleanPromptPreview,
   fuseBots,
   STATUS_WEIGHT,
@@ -170,5 +171,72 @@ describe('P3 STATUS_ORDER：failed 紧随 in_progress（waiting 之前）', () =
     assert.ok(taskStatusRank('failed') < taskStatusRank('waiting'), 'failed 排在 waiting 之前')
     assert.ok(taskStatusRank('waiting') < taskStatusRank('planned'))
     assert.ok(taskStatusRank('planned') < taskStatusRank('done'))
+  })
+})
+
+
+describe('B2 修复：botHome 非 git 条目过滤（真实 worktree ps 字段形状）', () => {
+  it('repoNameOf：路径判定优先于 raw.repo（Bots/Home 被压制）；真实仓库照常', () => {
+    // 真实 botHome 条目形状：folder-workspace + botHome:true + repo:"Bots" + path .orca/bots/...
+    const botHomes = [
+      { repo: 'Bots', workspaceKind: 'folder-workspace', botHome: true, path: '/home/tony/.orca/bots/glm', bot: '一线程序员阿文' },
+      { repo: 'Bots', workspaceKind: 'folder-workspace', botHome: true, path: '/home/tony/.orca/bots/glm-2', bot: '一线程序员阿武' },
+      { repo: 'Bots', workspaceKind: 'folder-workspace', botHome: true, path: '/home/tony/.orca/bots/ui-ue-2' },
+      { repo: 'Bots', workspaceKind: 'folder-workspace', path: '/home/tony/.orca/bots/group-2' },
+      { repo: 'Home', workspaceKind: 'folder-workspace', path: '/home/tony/.orca/threads/home' },
+      { repo: 'Bots', path: '/home/tony/.orca/bots/bot-7' },
+    ]
+    for (const sample of botHomes) {
+      assert.equal(repoNameOf(sample as any), null, `${sample.path} → null（压制 raw.repo=${sample.repo}）`)
+    }
+    // 无 raw.repo 时路径判定/末段兜底同样生效
+    assert.equal(repoNameOf({ path: '/home/tony/.orca/bots/bot-10/home' }), null)
+    assert.equal(repoNameOf({ workspace: 'bot-12' }), null, '末段 ^bot-\\d+$ 兜底')
+    assert.equal(repoNameOf({ repo: 'bot-1' }), null, 'raw.repo 匹配 ^bot-\\d+$ 兜底')
+    assert.equal(repoNameOf({ workspace: 'C:\\Users\\x\\.orca\\bots\\bot-3' }), null, 'Windows 路径同样识别')
+    // 真实 git 仓库照常提取
+    assert.equal(repoNameOf({ repo: 'feiyou', workspaceKind: 'git', path: '/home/tony/workspace/feiyou' }), 'feiyou')
+    assert.equal(repoNameOf({ repo: 'allpack', workspaceKind: 'git', path: '/home/tony/workspace/allpack' }), 'allpack')
+    assert.equal(repoNameOf({ workspace: '/home/tony/workspace/bot-monitor' }), 'bot-monitor')
+    assert.equal(repoNameOf({ repo: 'filee' }), 'filee', '显式 repo（非 botHome）优先')
+  })
+
+  it('buildTasks：真实 worktree ps 混合样本——botHome/群目录/Home 不进 works，git 仓库全保留', () => {
+    // 按真实字段形状构造混合样本（botHome 10 + 群目录 3 + Home 1 + git 8 = 22 条）
+    const worktrees = [
+      ...['bot-7', 'bot-8', 'bot-9', 'bot-10', 'bot-11', 'bot-12', 'bot-13', 'glm', 'glm-2', 'ui-ue-2'].map((n, i) => ({
+        workspaceKind: 'folder-workspace', botHome: true, bot: `bot${i}`, repo: 'Bots', branch: '',
+        path: `/home/tony/.orca/bots/${n}`, worktreeId: `folder:bh-${i}`, status: 'inactive',
+      })),
+      ...['group-2', 'group-bot', 'group-bot-2'].map((n, i) => ({
+        workspaceKind: 'folder-workspace', repo: 'Bots', branch: '', path: `/home/tony/.orca/bots/${n}`,
+        worktreeId: `folder:grp-${i}`, status: 'inactive',
+      })),
+      { workspaceKind: 'folder-workspace', repo: 'Home', branch: '', path: '/home/tony/.orca/threads/home', worktreeId: 'folder:home', status: 'inactive' },
+      ...['feiyou', 'filee', 'preview', 'allpack', 'feiyou', 'feiyou', 'feiyou', 'allpack'].map((r, i) => ({
+        workspaceKind: 'git', repo: r, branch: i === 0 ? 'refs/heads/feat/docker' : 'refs/heads/main',
+        path: `/home/tony/workspace/${r}`, worktreeId: `git:${r}-${i}`, status: 'inactive',
+      })),
+    ]
+    const { works } = buildTasks([], [], worktrees)
+    assert.equal(works.length, 8, '仅 8 条真实 git 仓库进入 works（14 条非 git 条目全部过滤）')
+    const repos = works.map((w) => w.repo).sort()
+    assert.deepEqual(repos, ['allpack', 'allpack', 'feiyou', 'feiyou', 'feiyou', 'feiyou', 'filee', 'preview'])
+    assert.ok(works.every((w) => w.workId.startsWith('git:')), '无 botHome/群目录/Home 混入')
+    assert.ok(!works.some((w) => (w.repo ?? '').toUpperCase() === 'BO'), '不再产生无意义 BO 徽章')
+  })
+
+  it('buildTasks：work list 元素的 botHome workspace → repo null；真实 workspace 照常', () => {
+    const { works } = buildTasks(
+      [],
+      [
+        { id: 'w-bot-home', title: 'botHome 工作', state: 'working', workspace: '/home/tony/.orca/bots/bot-7', repo: 'Bots' },
+        { id: 'w-real-ws', title: '真实工作区', state: 'working', workspace: '/home/tony/workspace/bot-monitor' },
+      ],
+      [],
+    )
+    const byId = Object.fromEntries(works.map((w) => [w.workId, w]))
+    assert.equal(byId['w-bot-home'].repo, null, 'botHome workspace repo null（压制 raw.repo Bots）')
+    assert.equal(byId['w-real-ws'].repo, 'bot-monitor', '真实 workspace 照常提取')
   })
 })
