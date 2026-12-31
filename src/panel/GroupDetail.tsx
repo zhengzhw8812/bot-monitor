@@ -1,7 +1,27 @@
-// P1 群聊只读详情视图（AC-F2-4：纯只读，无输入框、无发送/操作按钮，仅「返回总览」导航）。
-import { Badge, Box, Button, EmptyState, Heading, RelativeTime, Row, Stack, Text, read } from 'orca'
-import { taskStatusLabel, taskStatusTone } from './format'
-import { activeSnapshot, backHome, clearBotFilter, selectedBot, view } from './state'
+// P1 群聊只读详情视图（AC-F2-4：纯只读，无输入框、无发送/操作按钮，仅导航）。
+// A4：时间线紧凑卡片式——状态点 + 相对时间 + 关联任务链接（信息密度优先；
+// 数据源仍为每个 bot 最后一轮摘要 lastSaid/lastAsked，CLI 限制不变）。
+import { Badge, Box, Button, EmptyState, Heading, Link, RelativeTime, Row, Stack, Text, read } from 'orca'
+import type { ItemCard } from '../types'
+import {
+  groupStatusSummary,
+  taskStatusLabel,
+  taskStatusTone,
+  turnStateMeta,
+} from './format'
+import {
+  activeSnapshot,
+  backHome,
+  clearBotFilter,
+  itemDetail,
+  loadItemDetail,
+  selectedBot,
+  view,
+} from './state'
+
+function botRelatedItems(items: ItemCard[], botName: string): ItemCard[] {
+  return items.filter((it) => it.ownerName === botName || it.assigneeName === botName)
+}
 
 export function GroupDetail() {
   const snap = activeSnapshot()
@@ -22,11 +42,13 @@ export function GroupDetail() {
   }
 
   const botFilter = read(selectedBot)
+  const detailState = read(itemDetail)
   const allParticipants = [...group.participants].sort((a, b) => b.lastActivityAt - a.lastActivityAt)
   const participants = botFilter
     ? allParticipants.filter((p) => p.botName === botFilter)
     : allParticipants
   const relatedItems = snap ? snap.items.filter((it) => it.chatTitle === group.title) : []
+  const summary = groupStatusSummary(group)
 
   return (
     <Stack gap="md">
@@ -37,10 +59,7 @@ export function GroupDetail() {
         <Heading level={2}>{group.title}</Heading>
       </Row>
       <Row wrap gap="xs" align="center">
-        {group.activeBots.length > 0 ? (
-          <Badge tone="success">执行中：{group.activeBots.join('、')}</Badge>
-        ) : null}
-        {group.waitingOn ? <Badge tone="warning">{group.waitingOn}</Badge> : null}
+        {summary ? <Badge tone={summary.tone}>{summary.text}</Badge> : null}
         <Badge tone="neutral">{group.participants.length} 位参与 bot</Badge>
         <RelativeTime at={group.lastActivityAt} format="short" muted />
         {botFilter ? (
@@ -55,47 +74,92 @@ export function GroupDetail() {
         </Text>
       ) : null}
 
-      <Stack gap="sm">
+      <Stack gap="xs">
         <Heading level={3}>参与 bot 最新动态</Heading>
         {participants.length === 0 ? (
           <Text size="sm" muted>
             {botFilter ? `${botFilter} 未参与该群聊（清除筛选查看全部参与 bot）` : '暂无参与 bot 记录'}
           </Text>
         ) : (
-          participants.map((p) => (
-            <Box
-              key={p.botName}
-              border={botFilter === p.botName ? 'accent' : true}
-              radius="md"
-              padding="sm"
-              background={botFilter === p.botName ? 'muted' : 'card'}
-            >
-              <Stack gap="xs">
-                <Row justify="between" align="center" gap="xs">
-                  <Row gap="xs" align="center">
-                    <Text weight="medium">{p.botName}</Text>
-                    <Badge tone={p.turnState === 'open' ? 'success' : 'neutral'}>
-                      {p.turnState === 'open' ? '执行中' : p.turnState === 'settled' ? '已结束' : '状态未知'}
-                    </Badge>
+          participants.map((p) => {
+            const meta = turnStateMeta(p.turnState)
+            const botItems = botRelatedItems(relatedItems, p.botName)
+            return (
+              <Box
+                key={p.botName}
+                border={botFilter === p.botName ? 'accent' : true}
+                radius="sm"
+                padding="xs"
+                background={botFilter === p.botName ? 'muted' : 'card'}
+              >
+                <Stack gap="xs">
+                  <Row justify="between" align="center" gap="xs">
+                    <Row gap="xs" align="center">
+                      <Text size="xs" tone={meta.dotTone}>
+                        ●
+                      </Text>
+                      <Text size="sm" weight="medium">
+                        {p.botName}
+                      </Text>
+                      <Badge tone={meta.tone}>{meta.label}</Badge>
+                    </Row>
+                    <RelativeTime at={p.lastActivityAt} format="short" muted />
                   </Row>
-                  <RelativeTime at={p.lastActivityAt} format="short" muted />
-                </Row>
-                {p.lastSaid ? (
-                  <Text size="sm">最新回复：{p.lastSaid}</Text>
-                ) : null}
-                {p.lastAsked ? (
-                  <Text size="sm" muted>
-                    最近请求：{p.lastAsked}
-                  </Text>
-                ) : null}
-                {!p.lastSaid && !p.lastAsked ? (
-                  <Text size="sm" muted>
-                    暂无动态摘要
-                  </Text>
-                ) : null}
-              </Stack>
-            </Box>
-          ))
+                  {p.lastSaid ? (
+                    <Text size="xs">最新回复：{p.lastSaid}</Text>
+                  ) : null}
+                  {p.lastAsked ? (
+                    <Text size="xs" muted>
+                      最近请求：{p.lastAsked}
+                    </Text>
+                  ) : null}
+                  {!p.lastSaid && !p.lastAsked ? (
+                    <Text size="xs" muted>
+                      暂无动态摘要
+                    </Text>
+                  ) : null}
+                  {botItems.length > 0 ? (
+                    <Row wrap gap="xs" align="center">
+                      {botItems.map((it) => (
+                        <Row key={it.itemNumber} gap="xs" align="center">
+                          <Link onPress={() => void loadItemDetail(it.itemNumber)}>
+                            {`关联 #${it.itemNumber} ${it.title}`}
+                          </Link>
+                          <Badge tone={taskStatusTone(it.status)}>{taskStatusLabel(it.status)}</Badge>
+                        </Row>
+                      ))}
+                    </Row>
+                  ) : null}
+                  {(() => {
+                    const expandedItem = botItems.find((it) => detailState?.itemNumber === it.itemNumber)
+                    if (!expandedItem || !detailState?.detail) return null
+                    return (
+                      <Box background="muted" radius="sm" padding="xs">
+                        <Stack gap="xs">
+                          {detailState.detail.item.question ? (
+                            <Text size="xs">待拍板：{detailState.detail.item.question}</Text>
+                          ) : null}
+                          {detailState.detail.item.wait ? (
+                            <Text size="xs" muted>
+                              等待：{detailState.detail.item.wait}
+                            </Text>
+                          ) : null}
+                          {detailState.detail.linkedWorks.length > 0 ? (
+                            <Text size="xs" muted>
+                              关联 Work（{detailState.detail.linkedWorks.length}）：
+                              {detailState.detail.linkedWorks
+                                .map((w) => `${w.title}（${taskStatusLabel(w.status)}）`)
+                                .join('、')}
+                            </Text>
+                          ) : null}
+                        </Stack>
+                      </Box>
+                    )
+                  })()}
+                </Stack>
+              </Box>
+            )
+          })
         )}
       </Stack>
 
