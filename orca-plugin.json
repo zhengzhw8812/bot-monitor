@@ -6,7 +6,7 @@
   "version": "0.1.0",
   "description": "纯只读监控远程 Orca 主机上的群聊动态、Bot 活动流与任务卡片状态。",
   "engines": {
-    "orca": ">=1.4.246"
+    "orca": ">=1.4.247"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
