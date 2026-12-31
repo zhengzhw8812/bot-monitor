@@ -7,6 +7,7 @@ import {
   ReadOnlyViolationError,
   resetAuditForTest,
   resolveOrcaBinary,
+  runReadOnlyCli,
   sanitizeEnv,
 } from '../../src/worker/readonly-cli'
 
@@ -102,7 +103,49 @@ describe('审计与卫生', () => {
     resetAuditForTest()
     const s = auditStats()
     assert.equal(s.writeCount, 0)
+    assert.equal(s.runtimeErrors, 0)
     assert.ok(Array.isArray(s.recent))
+  })
+
+  it('审计计数拆分：真正违规计 blockedViolations，运行时失败计 runtimeErrors', async () => {
+    resetAuditForTest()
+    // ① 真正违规（Guard 执行前硬拒绝）→ blockedViolations++
+    assert.throws(
+      () => runReadOnlyCli({ command: 'orchestration send' as never, environmentId: ENV }),
+      ReadOnlyViolationError,
+    )
+    let st = auditStats()
+    assert.equal(st.blockedViolations, 1)
+    assert.equal(st.runtimeErrors, 0)
+    assert.equal(st.totalReads, 0)
+    assert.equal(st.recent[0].rejected, true)
+
+    // ② CLI 运行时失败（非零退出/不可达）→ runtimeErrors++，不污染 blockedViolations
+    await assert.rejects(
+      () =>
+        runReadOnlyCli(
+          { command: 'bot.list', environmentId: ENV },
+          { ...process.env, ORCA_CLI_COMMAND: '/bin/false' },
+        ),
+    )
+    st = auditStats()
+    assert.equal(st.blockedViolations, 1, '运行时失败不得计入违规')
+    assert.equal(st.runtimeErrors, 1)
+    const last = st.recent[st.recent.length - 1]
+    assert.equal(last.rejected, false)
+    assert.equal(last.runtimeError, true)
+    assert.equal(last.ok, false)
+
+    // ③ 成功读取 → totalReads++，writeCount 仍 0
+    await runReadOnlyCli(
+      { command: 'bot.list', environmentId: ENV },
+      { ...process.env, ORCA_CLI_COMMAND: '/bin/echo' },
+    )
+    st = auditStats()
+    assert.equal(st.totalReads, 1)
+    assert.equal(st.blockedViolations, 1)
+    assert.equal(st.runtimeErrors, 1)
+    assert.equal(st.writeCount, 0)
   })
   it('sanitizeEnv 剥离 ORCA_*/ELECTRON_*/NODE_OPTIONS', () => {
     const clean = sanitizeEnv({
