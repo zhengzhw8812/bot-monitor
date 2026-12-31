@@ -1,6 +1,9 @@
 // Guard 四层防线单测（PRD AC-RO-2/3/4，任务项 #189 单 1）
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
 import {
   auditStats,
   buildReadOnlyArgv,
@@ -105,6 +108,39 @@ describe('审计与卫生', () => {
     assert.equal(s.writeCount, 0)
     assert.equal(s.runtimeErrors, 0)
     assert.ok(Array.isArray(s.recent))
+  })
+
+  it('execFile 失败时解析 stdout JSON 错误（exit code + error.code + message）', async () => {
+    resetAuditForTest()
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-fake-cli-'))
+    const bin = path.join(dir, 'orca-fake')
+    fs.writeFileSync(
+      bin,
+      '#!/bin/sh\nprintf \'%s\' \'{"ok":false,"error":{"code":"invalid_argument","message":"Name the bot with --bot, or run this from the bot’s chat.","data":{"validFlags":["all","bot","limit"]}}}\'\nexit 1\n',
+      { mode: 0o755 },
+    )
+    try {
+      await assert.rejects(
+        () =>
+          runReadOnlyCli(
+            { command: 'bot.item.list', environmentId: ENV, flags: { '--limit': '100' } },
+            { ...process.env, ORCA_CLI_COMMAND: bin },
+          ),
+        (err: Error & { cliErrorCode?: string; exitCode?: number }) => {
+          assert.match(err.message, /CLI bot\.item\.list failed \(exit 1\): invalid_argument: Name the bot with --bot/)
+          assert.match(err.message, /validFlags: all,bot,limit/)
+          assert.equal(err.cliErrorCode, 'invalid_argument')
+          assert.equal(err.exitCode, 1)
+          return true
+        },
+      )
+      // 运行时失败计入 runtimeErrors，不计 blockedViolations
+      const st = auditStats()
+      assert.equal(st.runtimeErrors, 1)
+      assert.equal(st.blockedViolations, 0)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('审计计数拆分：真正违规计 blockedViolations，运行时失败计 runtimeErrors', async () => {

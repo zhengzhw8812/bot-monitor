@@ -1,6 +1,6 @@
 // MonitorDataProvider 抽象 + V1 实现 CliEnvironmentProvider（任务项 #189 单 1）。
 // 所有远程读取经 readonly-cli.ts 的只读 Guard 出口；二期若 Orca 提供原生订阅可替换本层。
-import { runReadOnlyCli, type ReadOnlyRequest } from './readonly-cli'
+import { runReadOnlyCli, type ReadOnlyRequest, type ReadOnlyResult } from './readonly-cli'
 import type {
   EnvironmentSummary,
   ItemDetail,
@@ -21,8 +21,10 @@ export interface MonitorDataProvider {
 export interface ProviderOptions {
   /** 单次 CLI 超时（默认 8000ms，与 manifest settings 一致）。 */
   timeoutMs?: number
-  /** bot.chats 并发上限（架构方案：pLimit(3)）。 */
+  /** 逐 bot 并发上限（架构方案：pLimit(3)，chats/tasks 共用）。 */
   chatConcurrency?: number
+  /** 可注入的 CLI 执行器（单测用；默认 runReadOnlyCli）。 */
+  runCli?: (req: ReadOnlyRequest) => Promise<ReadOnlyResult>
 }
 
 /** 极简并发信号量（避免引入外部依赖）。 */
@@ -48,14 +50,16 @@ function semaphore(limit: number) {
 export class CliEnvironmentProvider implements MonitorDataProvider {
   private readonly timeoutMs: number
   private readonly chatLimit: ReturnType<typeof semaphore>
+  private readonly runCli: (req: ReadOnlyRequest) => Promise<ReadOnlyResult>
 
   constructor(opts: ProviderOptions = {}) {
     this.timeoutMs = opts.timeoutMs ?? 8000
     this.chatLimit = semaphore(opts.chatConcurrency ?? 3)
+    this.runCli = opts.runCli ?? ((req) => runReadOnlyCli(req))
   }
 
   private async call(req: Omit<ReadOnlyRequest, 'timeoutMs'>): Promise<RawJson> {
-    const res = await runReadOnlyCli({ ...req, timeoutMs: this.timeoutMs })
+    const res = await this.runCli({ ...req, timeoutMs: this.timeoutMs })
     const j = res.json
     if (!j || typeof j !== 'object') {
       throw new Error(`CLI 输出不是合法 JSON (${req.command})`)
@@ -115,19 +119,55 @@ export class CliEnvironmentProvider implements MonitorDataProvider {
     }
   }
 
-  async fetchTasks(envId: string, _bots: string[], _signal?: AbortSignal): Promise<RawJson> {
-    const itemsRaw = await this.call({
-      command: 'bot.item.list',
-      environmentId: envId,
-      booleanFlags: ['--everyone', '--all'],
-      flags: { '--limit': '100' },
-    })
-    // P2-C（AC-F5-3）：bot.work.list 失败必须抛出，让 tasks 通道整体走失败保快照
-    // （绝不能用空数组静默覆盖上一份成功快照的 works）
-    const worksRaw = await this.call({ command: 'bot.work.list', environmentId: envId })
+  /**
+   * M2 修复（宿主上下文必须 --bot）：bot item list 与 bot work list 均按 bot 名录
+   * 逐 bot 聚合（带 --bot <name>，不再发 --everyone / 无 --bot 的全量形态）。
+   * 并发限流沿用 3；按 item number / work id 合并去重、updatedAt 倒序。
+   * P2-C（AC-F5-3）：任一 bot 失败即整通道抛错 → scheduler 保留上一份成功快照。
+   */
+  async fetchTasks(envId: string, bots: string[], _signal?: AbortSignal): Promise<RawJson> {
+    let names = (bots ?? []).map((b) => String(b ?? '').trim()).filter(Boolean)
+    if (names.length === 0) {
+      // 名录未就绪：先只读拉 bot.list（与 scheduler directory 通道同源）
+      const dir = await this.call({ command: 'bot.list', environmentId: envId })
+      names = (Array.isArray(dir.bots) ? dir.bots : [])
+        .map((b: RawJson) => String(b?.name ?? '').trim())
+        .filter(Boolean)
+    }
+    if (names.length === 0) return { items: [], works: [] }
+
+    const itemMap = new Map<number, RawJson>()
+    const workMap = new Map<string, RawJson>()
+    await Promise.all(
+      names.map((bot) =>
+        this.chatLimit(async () => {
+          const itemsRaw = await this.call({
+            command: 'bot.item.list',
+            environmentId: envId,
+            flags: { '--bot': bot, '--limit': '100' },
+            booleanFlags: ['--all'],
+          })
+          for (const it of Array.isArray(itemsRaw.items) ? itemsRaw.items : []) {
+            const n = Number(it?.number ?? it?.itemNumber ?? NaN)
+            if (!Number.isNaN(n) && !itemMap.has(n)) itemMap.set(n, it)
+          }
+          const worksRaw = await this.call({
+            command: 'bot.work.list',
+            environmentId: envId,
+            flags: { '--bot': bot },
+          })
+          for (const w of Array.isArray(worksRaw.works) ? worksRaw.works : []) {
+            const id = String(w?.workId ?? w?.id ?? w?.dispatchId ?? '')
+            if (id && !workMap.has(id)) workMap.set(id, w)
+          }
+        }),
+      ),
+    )
+    const byUpdatedDesc = (a: RawJson, b: RawJson) =>
+      Number(b?.updatedAt ?? 0) - Number(a?.updatedAt ?? 0)
     return {
-      items: Array.isArray(itemsRaw.items) ? itemsRaw.items : [],
-      works: Array.isArray(worksRaw.works) ? worksRaw.works : [],
+      items: [...itemMap.values()].sort(byUpdatedDesc),
+      works: [...workMap.values()].sort(byUpdatedDesc),
     }
   }
 

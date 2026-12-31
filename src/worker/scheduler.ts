@@ -167,7 +167,13 @@ export class MonitorScheduler {
           { chatsFailed: raw.activity?.chatsFailed, prevBots },
         )
       } else {
-        raw.tasks = await this.provider.fetchTasks(envId, [])
+        // 若目录尚未加载先补拉（tasks 需 bot 名录逐 bot --bot 聚合）
+        if (!raw.directory) {
+          await this.refreshChannel(envId, 'directory')
+          raw.directory = this.lastRaw.get(envId)?.directory
+        }
+        const botNames = (raw.directory?.bots ?? []).map((b: any) => String(b?.name ?? '')).filter(Boolean)
+        raw.tasks = await this.provider.fetchTasks(envId, botNames)
         const built = buildTasks(raw.tasks?.items ?? [], raw.tasks?.works ?? [], raw.activity?.worktrees ?? [])
         snap.items = built.items
         snap.works = built.works
