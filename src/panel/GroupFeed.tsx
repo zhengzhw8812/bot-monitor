@@ -1,14 +1,31 @@
 // P1 群聊最新动态：按最后活跃时间倒序的只读卡片列表（AC-F2-1 / F2-2 / F2-3）。
 import { Badge, Box, Button, EmptyState, Heading, RelativeTime, Row, Skeleton, Stack, Text, read } from 'orca'
 import type { GroupChatSnapshot } from '../types'
-import { botRelatedGroups, groupMatchesQuery, groupStatusSummary, participantTone, sortGroups, type Tone } from './format'
-import { activeSnapshot, openGroup, openGroupForBot, searchQuery, selectedBot } from './state'
+import {
+  botRelatedGroups,
+  groupMatchesQuery,
+  groupStatusSummary,
+  participantTone,
+  sortGroupsWithPins,
+  type Tone,
+} from './format'
+import {
+  activeSnapshot,
+  openGroup,
+  openGroupForBot,
+  pinnedGroups,
+  searchQuery,
+  selectedBot,
+  togglePinGroup,
+} from './state'
 
 export function GroupFeed() {
   const snap = activeSnapshot()
   const bot = read(selectedBot)
   const query = read(searchQuery)
-  const all = snap ? sortGroups(snap.groups) : []
+  const pinned = read(pinnedGroups)
+  // V1.2 B1：置顶群排最前（置顶本地状态，纯展示排序，不发远程请求）
+  const all = snap ? sortGroupsWithPins(snap.groups, pinned) : []
   const byBot = bot ? botRelatedGroups(all, bot) : all
   // A3：关键词过滤（本地过滤，匹配标题/参与 bot/摘要）
   const groups = query.trim() ? byBot.filter((g) => groupMatchesQuery(g, query)) : byBot
@@ -45,7 +62,9 @@ export function GroupFeed() {
           icon="bell"
         />
       ) : (
-        groups.map((g) => <GroupCard key={g.groupKey} group={g} />)
+        groups.map((g) => (
+          <GroupCard key={g.groupKey} group={g} pinned={(pinned ?? []).includes(g.groupKey)} />
+        ))
       )}
     </Stack>
   )
@@ -54,7 +73,7 @@ export function GroupFeed() {
 /** A2-A：新动态强调窗口（5 分钟内）。 */
 const RECENT_WINDOW_MS = 5 * 60_000
 
-function GroupCard({ group }: { group: GroupChatSnapshot }) {
+function GroupCard({ group, pinned }: { group: GroupChatSnapshot; pinned: boolean }) {
   const summary = groupStatusSummary(group)
   const recent = Date.now() - group.lastActivityAt <= RECENT_WINDOW_MS
   // 标题圆点着色（三态语义不变）：按群状态（与状态栏同色：执行中 success / 等待 warning），
@@ -64,7 +83,7 @@ function GroupCard({ group }: { group: GroupChatSnapshot }) {
   // 近期活跃时「● 刚刚」，仅有状态但非近期时「●」。
   const dotTone: Tone | null = summary ? summary.tone : recent ? 'accent' : null
   return (
-    <Box border radius="md" padding="sm" background="card">
+    <Box border={pinned ? 'accent' : true} radius="md" padding="sm" background="card">
       <Stack gap="xs">
         <Row justify="between" align="center" gap="xs">
           <Row gap="xs" align="center">
@@ -72,8 +91,19 @@ function GroupCard({ group }: { group: GroupChatSnapshot }) {
             <Text weight="semibold" truncate>
               {group.title}
             </Text>
+            {pinned ? <Badge tone="accent">置顶</Badge> : null}
           </Row>
-          <RelativeTime at={group.lastActivityAt} format="short" muted />
+          <Row gap="xs" align="center">
+            <Button
+              size="sm"
+              variant="ghost"
+              tooltip={pinned ? '取消置顶（仅本地显示）' : '置顶该群聊（仅本地显示，不改变远程）'}
+              onPress={() => togglePinGroup(group.groupKey)}
+            >
+              {pinned ? '取消置顶' : '置顶'}
+            </Button>
+            <RelativeTime at={group.lastActivityAt} format="short" muted />
+          </Row>
         </Row>
         {/* 执行状态栏：紧贴标题行之下、参与徽章行之前，独立醒目一栏（带 tone 背景/描边窄条）；
             无状态（无 activeBots 且无 waitingOn）时整栏不渲染，不留空行。

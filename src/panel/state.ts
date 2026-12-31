@@ -30,6 +30,8 @@ export const pollIntervalSec = atom<PollIntervalSec>('pollIntervalSec', 10, { pe
 export const selectedBot = atom<string | null>('selectedBot', null, { persist: 'plugin' })
 /** A3 顶栏关键词过滤（本地过滤，不落盘；清空即恢复）。 */
 export const searchQuery = atom<string>('searchQuery', '')
+/** V1.2 B1：群聊置顶（纯本地状态，plugin 持久化；不产生任何远程调用）。 */
+export const pinnedGroups = atom<string[]>('pinnedGroups', [], { persist: 'plugin' })
 /** 视图：总览 / 群聊只读详情（AC-F2-4）。 */
 export const view = atom<ViewState>('view', { kind: 'home' }, { persist: 'plugin' })
 export const typeFilter = atom<TypeFilter>('typeFilter', 'all')
@@ -138,6 +140,14 @@ export function clearBotFilter(): void {
 /** A3：设置关键词过滤（空串恢复全部）。 */
 export function setSearchQuery(q: string): void {
   set(searchQuery, q)
+}
+
+/** V1.2 B1：切换群聊置顶（本地状态，仅影响排序/标识）。 */
+export function togglePinGroup(groupKey: string): void {
+  update(pinnedGroups, (cur) => {
+    const list = Array.isArray(cur) ? cur : []
+    return list.includes(groupKey) ? list.filter((k) => k !== groupKey) : [...list, groupKey]
+  })
 }
 
 export function openGroup(groupKey: string): void {

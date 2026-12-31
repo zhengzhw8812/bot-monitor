@@ -773,3 +773,44 @@ test('执行状态栏等待态：warning 背景窄条，文案「● 待主人�
   assert.equal(bars[0].props.border, 'warning')
   assert.ok(bars[0].text.includes('● 待主人拍板'))
 })
+
+test('B1 群置顶：置顶群排最前 + accent 标识，取消恢复，本地持久化', async () => {
+  const snap = normalSnapshot('nas3143')
+  snap.groups[0].lastActivityAt = Date.now() - 60 * 60_000 // 旧群（默认排后）
+  snap.groups[1].lastActivityAt = Date.now() - 10_000 // 新群（默认排前）
+  const { host } = monitorHost([env('nas3143', 'nas3143', 'online')], { nas3143: snap })
+  view = await mount(panel, { host })
+  await view.settled()
+  const orderBefore = flatText(view.tree())
+  assert.ok(orderBefore.indexOf('监控面板评审') < orderBefore.indexOf('小文的文武开发团队'), '默认按活跃时间：新群在前')
+
+  // 点旧群卡片上的「置顶」（两个按钮按 tree 顺序：新群、旧群）
+  const pinBtns = view.findAll({ type: 'Button' }).filter((b) => b.text === '置顶')
+  assert.equal(pinBtns.length, 2, '每个群卡片有置顶按钮')
+  await view.press(pinBtns[1])
+  await view.settled()
+
+  const orderAfter = flatText(view.tree())
+  assert.ok(orderAfter.indexOf('小文的文武开发团队') < orderAfter.indexOf('监控面板评审'), '置顶群排最前（高于 lastActivityAt 倒序）')
+  const pinBadge = view.findAll({ type: 'Badge' }).find((b) => b.text === '置顶')
+  assert.ok(pinBadge, '置顶群展示「置顶」标识')
+  assert.equal(pinBadge!.props.tone, 'accent', '置顶标识 accent 色')
+  assert.ok(view.findAll({ type: 'Button' }).some((b) => b.text === '取消置顶'), '置顶按钮切换为取消置顶')
+  assert.deepEqual(view.persisted.plugin.pinnedGroups, [snap.groups[0].groupKey], '置顶状态持久化到 plugin storage')
+
+  // 持久化：模拟重开面板（仅带 persisted 初始值）→ 仍保持置顶排前
+  const saved = { plugin: { ...view.persisted.plugin } }
+  await view.unmount()
+  view = await mount(panel, { host, persisted: saved })
+  await view.settled()
+  const orderReopen = flatText(view.tree())
+  assert.ok(orderReopen.indexOf('小文的文武开发团队') < orderReopen.indexOf('监控面板评审'), '重开后置顶仍排最前')
+
+  // 取消置顶 → 恢复默认排序
+  await view.press({ text: '取消置顶' })
+  await view.settled()
+  const orderCancel = flatText(view.tree())
+  assert.ok(orderCancel.indexOf('监控面板评审') < orderCancel.indexOf('小文的文武开发团队'), '取消置顶后按活跃时间排序')
+  assert.ok(!view.findAll({ type: 'Badge' }).some((b) => b.text === '置顶'), '取消后无置顶标识')
+  assert.deepEqual(view.persisted.plugin.pinnedGroups, [], '取消后持久化清空')
+})
