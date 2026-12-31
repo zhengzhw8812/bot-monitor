@@ -120,16 +120,25 @@ export interface AuditRecord {
   environmentId: string | null
   durationMs: number
   ok: boolean
+  /** true = Allowlist Guard 执行前硬拒绝（真正违规）。 */
   rejected: boolean
+  /** true = CLI 运行时失败（超时/网络不可达/非零退出），非违规。 */
+  runtimeError?: boolean
 }
 
 const AUDIT_CAPACITY = 200
 const auditRing: AuditRecord[] = []
 let totalReads = 0
 let blockedViolations = 0
+let runtimeErrors = 0
 
 export function auditStats(): ReadOnlyAuditStats {
-  return { totalReads, blockedViolations, writeCount: 0, recent: [...auditRing] }
+  return { totalReads, blockedViolations, runtimeErrors, writeCount: 0, recent: [...auditRing] }
+}
+
+function pushAudit(rec: AuditRecord): void {
+  auditRing.push(rec)
+  if (auditRing.length > AUDIT_CAPACITY) auditRing.shift()
 }
 
 /** 测试专用：清空审计状态。 */
@@ -137,6 +146,7 @@ export function resetAuditForTest(): void {
   auditRing.length = 0
   totalReads = 0
   blockedViolations = 0
+  runtimeErrors = 0
 }
 
 /** 单条只读命令请求（结构化，不接受自由命令数组）。 */
@@ -181,8 +191,11 @@ function assembleArgv(spec: CommandSpec, flags: FlagSpec, positional?: string): 
 }
 
 /** 五项前置校验 + 最终 argv 二次断言（不启动进程即抛 ReadOnlyViolationError）。 */
-export function buildReadOnlyArgv(req: ReadOnlyRequest): { orcaBin: string; argv: string[] } {
-  const orcaBin = resolveOrcaBinary()
+export function buildReadOnlyArgv(
+  req: ReadOnlyRequest,
+  env: NodeJS.ProcessEnv = process.env,
+): { orcaBin: string; argv: string[] } {
+  const orcaBin = resolveOrcaBinary(env)
 
   // 1) 命令白名单校验（Object.hasOwn 防原型链绕过）
   if (!Object.hasOwn(READ_ONLY_ALLOWLIST, req.command)) {
@@ -260,7 +273,25 @@ export function runReadOnlyCli(
   req: ReadOnlyRequest,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<ReadOnlyResult> {
-  const { orcaBin, argv } = buildReadOnlyArgv(req)
+  let orcaBin: string
+  let argv: string[]
+  try {
+    ({ orcaBin, argv } = buildReadOnlyArgv(req, env))
+  } catch (err) {
+    // 真正违规（Allowlist Guard 执行前硬拒绝）才计入 blockedViolations
+    if (err instanceof ReadOnlyViolationError) {
+      blockedViolations++
+      pushAudit({
+        ts: Date.now(),
+        commandId: req.command,
+        environmentId: req.environmentId ?? null,
+        durationMs: 0,
+        ok: false,
+        rejected: true,
+      })
+    }
+    throw err
+  }
   const started = Date.now()
   return new Promise<ReadOnlyResult>((resolve, reject) => {
     execFile(
@@ -277,18 +308,16 @@ export function runReadOnlyCli(
         const durationMs = Date.now() - started
         const ok = !err
         if (ok) totalReads++
-        else blockedViolations++
-        auditRing.push({
+        else runtimeErrors++ // CLI 运行时失败（超时/不可达/非零退出）≠ 违规
+        pushAudit({
           ts: Date.now(),
           commandId: req.command,
           environmentId: req.environmentId ?? null,
           durationMs,
           ok,
           rejected: false,
+          ...(ok ? {} : { runtimeError: true }),
         })
-        if (auditRing.length > AUDIT_CAPACITY) {
-          auditRing.shift()
-        }
         if (err) {
           reject(err)
           return

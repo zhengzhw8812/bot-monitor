@@ -140,7 +140,10 @@ export interface ItemDetail {
 
 export interface ReadOnlyAuditStats {
   totalReads: number
+  /** 被 Allowlist Guard 在「执行前」硬拒绝的真正违规次数（写命令/凭据参数/穿越等）。 */
   blockedViolations: number
+  /** CLI 运行时失败次数（超时/网络不可达/非零退出）——与违规严格分离（QA P3）。 */
+  runtimeErrors?: number
   /** 恒为 0（AC-RO-3 运行时零副作用可核验）。 */
   writeCount: 0
   recent: {
@@ -150,5 +153,7 @@ export interface ReadOnlyAuditStats {
     durationMs: number
     ok: boolean
     rejected: boolean
+    /** 该条为运行时失败（非违规）时为 true。 */
+    runtimeError?: boolean
   }[]
 }
