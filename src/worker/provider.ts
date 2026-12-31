@@ -156,15 +156,19 @@ export class CliEnvironmentProvider implements MonitorDataProvider {
             environmentId: envId,
             flags: { '--bot': bot },
           })
-          for (const w of Array.isArray(worksRaw.works) ? worksRaw.works : []) {
+          // 真实 CLI 契约：result 键为 ["items","botName","workspaces","hostScope"]
+          // （worker 列表在 result.items，无 works 键）；逐 bot 调用时把 bot 名补进元素
+          const topBot = typeof worksRaw.botName === 'string' && worksRaw.botName ? worksRaw.botName : bot
+          const workItems = Array.isArray(worksRaw.items) ? worksRaw.items : []
+          for (const w of workItems) {
             const id = String(w?.workId ?? w?.id ?? w?.dispatchId ?? '')
-            if (id && !workMap.has(id)) workMap.set(id, w)
+            if (id && !workMap.has(id)) workMap.set(id, { ...w, botName: w?.botName ?? topBot })
           }
         }),
       ),
     )
     const byUpdatedDesc = (a: RawJson, b: RawJson) =>
-      Number(b?.updatedAt ?? 0) - Number(a?.updatedAt ?? 0)
+      Number(b?.updatedAt ?? b?.startedAt ?? 0) - Number(a?.updatedAt ?? a?.startedAt ?? 0)
     return {
       items: [...itemMap.values()].sort(byUpdatedDesc),
       works: [...workMap.values()].sort(byUpdatedDesc),
@@ -226,6 +230,7 @@ export function mapTaskStatus(raw: unknown): import('../types').TaskStatus {
     case 'in_progress':
     case 'active':
     case 'open':
+    case 'working':
       return 'in_progress'
     case 'waiting':
       return 'waiting'
@@ -238,7 +243,9 @@ export function mapTaskStatus(raw: unknown): import('../types').TaskStatus {
       return 'done'
     case 'cancelled':
     case 'canceled':
+    case 'stopped':
       return 'cancelled'
+    case 'unverifiable':
     default:
       return 'unknown'
   }

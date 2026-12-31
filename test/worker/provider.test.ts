@@ -46,16 +46,46 @@ describe('fetchTasks 逐 bot 聚合（宿主上下文）', () => {
         }
       }
       if (req.command === 'bot.work.list') {
+        // 真实 CLI 契约：result 键为 items（非 works）；work 元素字段
+        // { id, dispatchId, title, agent, state, pr?: {number,url}, startedAt, source, idle }
         const bot = req.flags?.['--bot']
         return {
           ok: true,
           result: {
-            works:
+            botName: bot,
+            workspaces: [],
+            hostScope: {},
+            items:
               bot === 'b1'
-                ? [{ workId: 'w1', title: 'work1', updatedAt: 100 }]
+                ? [
+                    {
+                      id: 'w1',
+                      dispatchId: 'd1',
+                      title: 'work1',
+                      agent: 'pi',
+                      state: 'working',
+                      workspace: '/home/tony/workspace/bot-monitor',
+                      pr: { number: 5, url: 'https://github.com/o/r/pull/5' },
+                      startedAt: 100,
+                    },
+                  ]
                 : [
-                    { workId: 'w1', title: 'work1 dup', updatedAt: 90 },
-                    { workId: 'w2', title: 'work2', updatedAt: 200 },
+                    {
+                      id: 'w1',
+                      dispatchId: 'd1',
+                      title: 'work1 dup',
+                      agent: 'pi',
+                      state: 'completed',
+                      startedAt: 90,
+                    },
+                    {
+                      id: 'w2',
+                      dispatchId: 'd2',
+                      title: 'work2',
+                      agent: 'pi',
+                      state: 'stopped',
+                      startedAt: 200,
+                    },
                   ],
           },
         }
@@ -68,7 +98,11 @@ describe('fetchTasks 逐 bot 聚合（宿主上下文）', () => {
     const works = raw.works as any[]
     assert.deepEqual(items.map((i) => i.number), [2, 3, 1], '合并去重 + updatedAt 倒序')
     assert.equal(items[0].title, 'two')
-    assert.deepEqual(works.map((w) => w.workId), ['w2', 'w1'])
+    const wid = (w: any) => String(w.workId ?? w.id ?? w.dispatchId ?? '')
+    assert.deepEqual(works.map(wid), ['w2', 'w1'], 'works 来自 result.items，按 startedAt 倒序去重')
+    // provider 逐 bot 调用把 botName 补进 work 元素
+    assert.equal(works.find((w) => wid(w) === 'w1')?.botName, 'b1')
+    assert.equal(works.find((w) => wid(w) === 'w2')?.botName, 'b2')
     // 断言调用形态：4 次（2 bot × item+work），均带 --bot；无 --everyone
     assert.equal(calls.length, 4)
     for (const c of calls) {
@@ -104,7 +138,7 @@ describe('fetchTasks 逐 bot 聚合（宿主上下文）', () => {
     const { calls, runCli } = fakeRun((req) => {
       if (req.command === 'bot.list') return { ok: true, result: { bots: [{ name: 'b1' }] } }
       if (req.command === 'bot.item.list') return { ok: true, result: { items: [{ number: 9, updatedAt: 1 }] } }
-      return { ok: true, result: { works: [] } }
+      return { ok: true, result: { items: [], botName: 'b1' } }
     })
     const p = new CliEnvironmentProvider({ runCli })
     const raw = await p.fetchTasks('envA', [])
