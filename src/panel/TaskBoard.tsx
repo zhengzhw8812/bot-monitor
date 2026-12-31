@@ -24,6 +24,7 @@ import {
   isDoneStatus,
   selectTaskCards,
   splitDone,
+  repoAbbrev,
   taskCardMatchesQuery,
   taskStatusLabel,
   taskStatusTone,
@@ -214,11 +215,7 @@ function ItemCardView({ item }: { item: ItemCard }) {
         </Row>
         <Row justify="between" align="center" gap="xs">
           <Row gap="xs" align="center" wrap>
-            {item.chatTitle ? (
-              <Text size="xs" muted>
-                {item.chatTitle}
-              </Text>
-            ) : null}
+            {item.chatTitle ? <Badge tone="neutral">{item.chatTitle}</Badge> : null}
             <Button size="sm" variant="ghost" onPress={() => void loadItemDetail(item.itemNumber)}>
               {shown ? '收起关联' : '查看关联'}
             </Button>
@@ -273,11 +270,15 @@ function WorkCardView({ work }: { work: WorkCard }) {
           {work.linkedItemNumber !== null ? (
             <Badge tone="neutral">关联 Item #{work.linkedItemNumber}</Badge>
           ) : null}
-          {work.branch ? (
-            <Text size="xs" muted>
-              {work.branch}
-            </Text>
+          {work.repo ? (
+            <Row gap="xs" align="center">
+              {repoAbbrev(work.repo) ? <Badge tone="neutral">{repoAbbrev(work.repo)}</Badge> : null}
+              <Text size="xs" muted>
+                {work.repo}
+              </Text>
+            </Row>
           ) : null}
+          {work.branch ? <Badge tone="neutral">{work.branch}</Badge> : null}
           {work.linkedPRUrl ? <Link href={work.linkedPRUrl}>PR 链接</Link> : null}
         </Row>
         <Row justify="end" align="center">

@@ -204,6 +204,15 @@ export function fuseBots(
   return out
 }
 
+/** V1.2 B2：从 raw.repo 或 workspace/path 末段提取仓库/工作区名（无则 null）。 */
+function repoNameOf(raw: RawJson): string | null {
+  if (typeof raw.repo === 'string' && raw.repo.trim()) return raw.repo.trim()
+  const ws = typeof raw.workspace === 'string' ? raw.workspace : typeof raw.path === 'string' ? raw.path : ''
+  const parts = ws.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean)
+  const base = parts.length > 0 ? parts[parts.length - 1] : ''
+  return base && base !== '.' ? base : null
+}
+
 /** P3：items/works 归一化 + 关联去重（AC-F4-3）。 */
 export function buildTasks(
   itemsRaw: RawJson[],
@@ -238,6 +247,7 @@ export function buildTasks(
       title: String(w.title ?? w.name ?? w.branch ?? id),
       status: mapTaskStatus(w.status ?? w.state),
       botName: w.botName ?? w.bot ?? null,
+      repo: repoNameOf(w),
       branch: w.branch ?? (typeof w.workspace === 'string' ? w.workspace : null),
       linkedPRUrl: prUrl,
       linkedItemNumber: typeof w.linkedItemNumber === 'number' ? w.linkedItemNumber : null,
@@ -254,6 +264,7 @@ export function buildTasks(
       title: String(wt.branch ?? wt.repo ?? id),
       status: mapTaskStatus(wt.status),
       botName: wt.bot ?? null,
+      repo: repoNameOf(wt),
       branch: wt.branch ?? null,
       linkedPRUrl: wt.linkedPR?.url ?? wt.linkedPR?.htmlUrl ?? null,
       linkedItemNumber: typeof linked === 'number' ? linked : typeof linked?.number === 'number' ? linked.number : null,

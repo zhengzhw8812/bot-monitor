@@ -131,6 +131,7 @@ export function normalSnapshot(environmentId = 'nas3143'): HostSnapshot {
       title: '数据层 worker 开发',
       status: 'in_progress',
       botName: 'glm一线程序员阿文',
+      repo: 'bot-monitor',
       branch: 'feat/monitor-data-layer',
       linkedPRUrl: null,
       linkedItemNumber: 189,

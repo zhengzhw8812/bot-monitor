@@ -814,3 +814,30 @@ test('B1 群置顶：置顶群排最前 + accent 标识，取消恢复，本地�
   assert.ok(!view.findAll({ type: 'Badge' }).some((b) => b.text === '置顶'), '取消后无置顶标识')
   assert.deepEqual(view.persisted.plugin.pinnedGroups, [], '取消后持久化清空')
 })
+
+test('B2 卡片信息密度：Work 卡片仓库双字母徽章 + 分支标签，Item 卡片群名标签', async () => {
+  const { repoAbbrev } = await import('../../src/panel/format')
+  assert.equal(repoAbbrev('bot-monitor'), 'BO', '双字母大写缩写')
+  assert.equal(repoAbbrev('allpack'), 'AL')
+  assert.equal(repoAbbrev('/home/tony/workspace/filee'), 'FI', '路径取末段')
+  assert.equal(repoAbbrev(''), null)
+  assert.equal(repoAbbrev(null), null)
+
+  const { host } = monitorHost([env('nas3143', 'nas3143', 'online')], {
+    nas3143: normalSnapshot('nas3143'),
+  })
+  view = await mount(panel, { host })
+  await view.settled()
+  const badges = view.findAll({ type: 'Badge' })
+  const abbrev = badges.find((b) => b.text === 'BO')
+  assert.ok(abbrev, 'Work 卡片展示仓库双字母徽章 BO（bot-monitor）')
+  assert.equal(abbrev!.props.tone, 'neutral', '仓库徽章 neutral（不引入新颜色体系）')
+  const branchBadge = badges.find((b) => b.text === 'feat/monitor-data-layer')
+  assert.ok(branchBadge, 'Work 卡片分支名以 Badge 标签呈现')
+  assert.equal(branchBadge!.props.tone, 'neutral', '分支标签 neutral')
+  const groupBadge = badges.find((b) => b.text === '小文的文武开发团队')
+  assert.ok(groupBadge, 'Item 卡片展示群名标签（chatTitle）')
+  assert.equal(groupBadge!.props.tone, 'neutral', '群名标签 neutral')
+  const text = flatText(view.tree())
+  assert.ok(text.includes('bot-monitor'), '仓库全名以弱化文本伴随徽章展示')
+})

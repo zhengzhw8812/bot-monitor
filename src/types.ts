@@ -127,6 +127,8 @@ export interface WorkCard {
   title: string
   status: TaskStatus
   botName: string | null
+  /** V1.2 B2：仓库/工作区名（repo 或 workspace 末段），可选（旧快照无该字段兼容）。 */
+  repo?: string | null
   branch: string | null
   linkedPRUrl: string | null
   linkedItemNumber: number | null
