@@ -1,7 +1,7 @@
 // P1 群聊最新动态：按最后活跃时间倒序的只读卡片列表（AC-F2-1 / F2-2 / F2-3）。
 import { Badge, Box, Button, EmptyState, Heading, RelativeTime, Row, Skeleton, Stack, Text, read } from 'orca'
 import type { GroupChatSnapshot } from '../types'
-import { botRelatedGroups, groupMatchesQuery, groupStatusSummary, sortGroups } from './format'
+import { botRelatedGroups, groupMatchesQuery, groupStatusSummary, sortGroups, type Tone } from './format'
 import { activeSnapshot, openGroup, openGroupForBot, searchQuery, selectedBot } from './state'
 
 export function GroupFeed() {
@@ -57,24 +57,23 @@ const RECENT_WINDOW_MS = 5 * 60_000
 function GroupCard({ group }: { group: GroupChatSnapshot }) {
   const summary = groupStatusSummary(group)
   const recent = Date.now() - group.lastActivityAt <= RECENT_WINDOW_MS
+  // 标题圆点着色：按群状态（与状态栏同色：执行中 success / 等待 warning），
+  // 无状态但 5 分钟内活跃 → accent；两者皆无 → 不渲染圆点。
+  // 渲染用 Box 色块（background=tone + radius=full 8×8）：实测宿主上 Text tone 对
+  // 单字符「●」不显色（显示为白色），Box background tone 已由状态栏验证可见。
+  const dotTone: Tone | null = summary ? summary.tone : recent ? 'accent' : null
   return (
     <Box border radius="md" padding="sm" background="card">
       <Stack gap="xs">
         <Row justify="between" align="center" gap="xs">
           <Row gap="xs" align="center">
-            {recent ? (
-              <Text size="xs" tone="accent">
-                ●
-              </Text>
+            {dotTone ? (
+              <Box background={dotTone} radius="full" width={8} height={8} />
             ) : null}
             <Text weight="semibold" truncate>
               {group.title}
             </Text>
-            {recent ? (
-              <Text size="xs" tone="accent">
-                刚刚
-              </Text>
-            ) : null}
+            {recent ? <Badge tone={dotTone ?? 'accent'}>刚刚</Badge> : null}
           </Row>
           <RelativeTime at={group.lastActivityAt} format="short" muted />
         </Row>
