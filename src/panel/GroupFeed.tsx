@@ -78,11 +78,24 @@ function GroupCard({ group }: { group: GroupChatSnapshot }) {
           </Row>
           <RelativeTime at={group.lastActivityAt} format="short" muted />
         </Row>
+        {/* 执行状态栏：紧贴标题行之下、参与徽章行之前，独立醒目一栏（带 tone 背景/描边窄条）；
+            无状态（无 activeBots 且无 waitingOn）时整栏不渲染，不留空行。
+            A1 去重口径不变：只一条概要，waitingOn 与 activeBots 同 bot 不重复。 */}
+        {summary ? (
+          <Box
+            background={summary.tone}
+            border={summary.tone}
+            radius="sm"
+            paddingX="sm"
+            paddingY="xs"
+          >
+            <Text size="sm" weight="semibold">
+              {summary.text}
+            </Text>
+          </Box>
+        ) : null}
         <Row wrap gap="xs" align="center">
-          {/* A1 状态行去重：只保留一条概要（● 执行中：X 绿 / ● 等待 X 黄 / 无则不显示）；
-              waitingOn 与 activeBots 指向同一 bot 时不再重复展示。 */}
-          {summary ? <Badge tone={summary.tone}>{summary.text}</Badge> : null}
-          {/* 参与 bot 徽章：药丸观感 + 可点击 + 按「本群」状态着色（A1）。
+          {/* 参与 bot 徽章：位置保持现状（状态栏之后），药丸观感 + 可点击 + 按「本群」状态着色（A1）。
               Orca 组件 schema 约束：Badge 无交互属性（props 仅 tone）；Button/Link 仅接受文本子节点
               （嵌套 Badge 会被拒渲染：Button accepts only text）；ListItem 必须是 List 直接子项。
               因此用 outline+sm 按钮承载点击；tone 仅本群 activeBots→success / waitingOn→warning，

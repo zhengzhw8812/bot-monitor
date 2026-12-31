@@ -683,3 +683,49 @@ test('A4 详情时间线紧凑卡片：状态点 + 相对时间 + 关联任务�
   const interactive = interactiveTexts(view)
   assert.ok(!WRITE_VERB.test(interactive), `交互控件不得含写操作文案: ${interactive}`)
 })
+
+test('执行状态栏前置：标题行下、参与徽章行前渲染；无状态时整栏不渲染', async () => {
+  const snap = normalSnapshot('nas3143')
+  snap.groups[0].activeBots = ['项目经理']
+  snap.groups[0].waitingOn = null
+  snap.groups[1].activeBots = []
+  snap.groups[1].waitingOn = null
+  const { host } = monitorHost([env('nas3143', 'nas3143', 'online')], { nas3143: snap })
+  view = await mount(panel, { host })
+  await view.settled()
+
+  // 仅群 1（有执行状态）渲染状态栏条；群 2 无状态不留空行
+  const bars = view
+    .findAll({ type: 'Box' })
+    .filter((b) => b.props.background === 'success' || b.props.background === 'warning')
+  assert.equal(bars.length, 1, '仅存在状态的群渲染状态栏 Box')
+  assert.equal(bars[0].props.background, 'success', '执行中使用 success 背景')
+  assert.equal(bars[0].props.border, 'success', '执行中使用 success 描边')
+  assert.ok(bars[0].text.includes('● 执行中：项目经理'), '状态栏文案 ● 执行中：X')
+
+  // 渲染顺序：标题之后 → 状态栏 → 参与徽章（角色框位置不动）
+  const text = flatText(view.tree())
+  const titleIdx = text.indexOf('小文的文武开发团队')
+  const statusIdx = text.indexOf('● 执行中：项目经理')
+  const badgeIdx = text.lastIndexOf('阿文')
+  assert.ok(titleIdx >= 0 && statusIdx > titleIdx, '状态栏在标题行之后')
+  assert.ok(badgeIdx > statusIdx, '参与徽章在状态栏之后（角色框位置不变）')
+})
+
+test('执行状态栏等待态：warning 背景窄条，文案「● 待主人拍板」', async () => {
+  const snap = normalSnapshot('nas3143')
+  snap.groups[0].activeBots = []
+  snap.groups[0].waitingOn = '待主人拍板'
+  snap.groups[1].activeBots = []
+  snap.groups[1].waitingOn = null
+  const { host } = monitorHost([env('nas3143', 'nas3143', 'online')], { nas3143: snap })
+  view = await mount(panel, { host })
+  await view.settled()
+  const bars = view
+    .findAll({ type: 'Box' })
+    .filter((b) => b.props.background === 'success' || b.props.background === 'warning')
+  assert.equal(bars.length, 1)
+  assert.equal(bars[0].props.background, 'warning', '等待使用 warning 背景')
+  assert.equal(bars[0].props.border, 'warning')
+  assert.ok(bars[0].text.includes('● 待主人拍板'))
+})
