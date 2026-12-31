@@ -1,7 +1,7 @@
 // P1 群聊最新动态：按最后活跃时间倒序的只读卡片列表（AC-F2-1 / F2-2 / F2-3）。
 import { Badge, Box, Button, EmptyState, Heading, RelativeTime, Row, Skeleton, Stack, Text, read } from 'orca'
 import type { GroupChatSnapshot } from '../types'
-import { botRelatedGroups, groupMatchesQuery, groupStatusSummary, sortGroups, type Tone } from './format'
+import { botRelatedGroups, groupMatchesQuery, groupStatusSummary, participantTone, sortGroups, type Tone } from './format'
 import { activeSnapshot, openGroup, openGroupForBot, searchQuery, selectedBot } from './state'
 
 export function GroupFeed() {
@@ -94,9 +94,9 @@ function GroupCard({ group }: { group: GroupChatSnapshot }) {
           </Box>
         ) : null}
         <Row wrap gap="xs" align="center">
-          {/* 参与 bot 徽章：位置保持现状（状态栏之后），药丸观感 + 可点击。
-              状态由上方「执行状态栏」唯一承载（success/warning 窄条），
-              参与徽章统一 neutral 观感，不再按状态着色（避免双重表达重复）。
+          {/* 参与 bot 徽章：位置在状态栏之后，药丸观感 + 可点击 + 按本群状态逐 bot 着色。
+              与状态栏「总-分」呼应：执行中 → success（绿）、waitingOn 点名 → warning（黄）、其余 neutral；
+              同名 bot 在其他群不串色（按本群 activeBots/waitingOn 判定）。
               Orca 组件 schema 约束：Badge 无交互属性（props 仅 tone）；Button/Link 仅接受文本子节点
               （嵌套 Badge 会被拒渲染：Button accepts only text）；ListItem 必须是 List 直接子项。
               因此用 outline+sm 按钮承载点击，保留 tooltip/悬停态。 */}
@@ -105,7 +105,7 @@ function GroupCard({ group }: { group: GroupChatSnapshot }) {
               key={p.botName}
               size="sm"
               variant="outline"
-              tone="neutral"
+              tone={participantTone(group, p.botName)}
               tooltip={`查看 ${p.botName} 在该群的最新动态`}
               onPress={() => openGroupForBot(group.groupKey, p.botName)}
             >
