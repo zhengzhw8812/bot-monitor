@@ -113,6 +113,32 @@ describe('P2 Bot 状态融合', () => {
   })
 })
 
+describe('P3 真实 bot work list 元素字段映射', () => {
+  it('读 state/pr/botName/startedAt（真实结构），状态映射正确', () => {
+    const worksRaw = [
+      { id: 'w1', dispatchId: 'd1', title: 'worker A', agent: 'pi', state: 'working', workspace: '/home/tony/workspace/bot-monitor', pr: { number: 12, url: 'https://github.com/o/r/pull/12' }, startedAt: 500, botName: '阿文' },
+      { id: 'w2', dispatchId: 'd2', title: 'worker B', agent: 'pi', state: 'completed', startedAt: 400, botName: '阿武' },
+      { id: 'w3', dispatchId: 'd3', title: 'worker C', agent: 'pi', state: 'stopped', startedAt: 300, botName: '阿武' },
+      { id: 'w4', dispatchId: 'd4', title: 'worker D', agent: 'pi', state: 'unverifiable', startedAt: 200, botName: '阿武' },
+    ]
+    const { works } = buildTasks([], worksRaw, [])
+    const byId = Object.fromEntries(works.map((w) => [w.workId, w]))
+    assert.equal(byId.w1.status, 'in_progress', 'working → in_progress')
+    assert.equal(byId.w1.linkedPRUrl, 'https://github.com/o/r/pull/12', 'pr.url → linkedPRUrl')
+    assert.equal(byId.w1.botName, '阿文')
+    assert.equal(byId.w1.updatedAt, 500, 'updatedAt 回退 startedAt')
+    assert.equal(byId.w2.status, 'done', 'completed → done')
+    assert.equal(byId.w3.status, 'cancelled', 'stopped → cancelled（枚举无 failed）')
+    assert.equal(byId.w4.status, 'unknown', 'unverifiable → unknown')
+    assert.equal(byId.w1.branch, '/home/tony/workspace/bot-monitor', 'workspace → branch 兜底')
+  })
+
+  it('worksRaw 空（无 works 键）时不影响 items', () => {
+    const { works } = buildTasks([], [], [])
+    assert.equal(works.length, 0)
+  })
+})
+
 describe('P3 任务关联与去重', () => {
   it('work.linkedItemNumber 回填 item.linkedWorkIds，worktree 去重', () => {
     const itemsRaw = [{ number: 189, title: '监控面板', status: 'in_progress', owner: { name: '主人' }, updatedAt: 100 }]

@@ -304,7 +304,7 @@ export function runReadOnlyCli(
         windowsHide: true,
         env: sanitizeEnv(env),
       },
-      (err, stdout) => {
+      (err, stdout, stderr) => {
         const durationMs = Date.now() - started
         const ok = !err
         if (ok) totalReads++
@@ -319,7 +319,9 @@ export function runReadOnlyCli(
           ...(ok ? {} : { runtimeError: true }),
         })
         if (err) {
-          reject(err)
+          // 诊断增强：CLI 失败时把 stdout 的结构化错误 JSON（ok:false+error.code/message）
+          // 解析进错误消息——不再只留裸 "Command failed: …"
+          reject(formatCliFailure(err, req.command, stdout, stderr))
           return
         }
         let json: unknown | null = null
@@ -332,6 +334,43 @@ export function runReadOnlyCli(
       },
     )
   })
+}
+
+/** CLI 执行失败错误富化：解析 stdout 的 { ok:false, error:{ code, message, data } }。 */
+export function formatCliFailure(
+  err: Error & { code?: unknown },
+  commandId: string,
+  stdout: string | Buffer,
+  stderr: string | Buffer,
+): Error {
+  const out = typeof stdout === 'string' ? stdout : stdout?.toString?.() ?? ''
+  const errText = typeof stderr === 'string' ? stderr : stderr?.toString?.() ?? ''
+  const exitCode = typeof err.code === 'number' ? err.code : (err as { exitCode?: number }).exitCode
+  let parsed: unknown = null
+  try {
+    parsed = JSON.parse(out)
+  } catch {
+    parsed = null
+  }
+  const anyParsed = parsed as { ok?: boolean; error?: { code?: string; message?: string; data?: { validFlags?: unknown } } } | null
+  if (anyParsed && anyParsed.ok === false && anyParsed.error) {
+    const code = anyParsed.error.code ?? 'unknown'
+    const message = anyParsed.error.message ?? ''
+    const flags = anyParsed.error.data?.validFlags
+    const suffix = Array.isArray(flags) ? ` (validFlags: ${flags.join(',')})` : ''
+    const wrapped = new Error(
+      `CLI ${commandId} failed${exitCode != null ? ` (exit ${exitCode})` : ''}: ${code}: ${message}${suffix}`,
+    ) as Error & { cliErrorCode?: string; exitCode?: number }
+    wrapped.cliErrorCode = code
+    wrapped.exitCode = exitCode
+    return wrapped
+  }
+  const snippet = (out.trim() || errText.trim()).slice(0, 200)
+  const wrapped = new Error(
+    `CLI ${commandId} failed${exitCode != null ? ` (exit ${exitCode})` : ''}${snippet ? `: ${snippet}` : ''}`,
+  ) as Error & { exitCode?: number }
+  wrapped.exitCode = exitCode
+  return wrapped
 }
 
 /** 剥离 ORCA_·ELECTRON_·NODE_OPTIONS 宿主会话变量（team-board 同款，防 bot 隔离误伤）。 */

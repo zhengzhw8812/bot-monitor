@@ -220,15 +220,28 @@ export function buildTasks(
     if (!w || typeof w !== 'object') continue
     const id = String(w.workId ?? w.id ?? w.dispatchId ?? '')
     if (!id) continue
+    // 真实 bot work list 元素字段：{ id, dispatchId, title, agent, state, progressNote?,
+    // workspace, server, pr?: { number, url }, startedAt, source, idle }
+    // （provider 已在逐 bot 调用时注入 botName；兼容 mock/旧字段）
+    const prUrl =
+      (typeof w.pr?.url === 'string' && w.pr.url) ||
+      (typeof w.linkedPRUrl === 'string' && w.linkedPRUrl) ||
+      null
+    const startedAt =
+      typeof w.startedAt === 'number'
+        ? w.startedAt
+        : typeof w.progressUpdatedAt === 'number'
+          ? w.progressUpdatedAt
+          : null
     byWork.set(id, {
       workId: id,
       title: String(w.title ?? w.name ?? w.branch ?? id),
-      status: mapTaskStatus(w.status),
+      status: mapTaskStatus(w.status ?? w.state),
       botName: w.botName ?? w.bot ?? null,
-      branch: w.branch ?? null,
-      linkedPRUrl: typeof w.linkedPRUrl === 'string' && w.linkedPRUrl ? w.linkedPRUrl : null,
+      branch: w.branch ?? (typeof w.workspace === 'string' ? w.workspace : null),
+      linkedPRUrl: prUrl,
       linkedItemNumber: typeof w.linkedItemNumber === 'number' ? w.linkedItemNumber : null,
-      updatedAt: typeof w.updatedAt === 'number' ? w.updatedAt : null,
+      updatedAt: typeof w.updatedAt === 'number' ? w.updatedAt : startedAt,
     })
   }
   for (const wt of worktrees ?? []) {
