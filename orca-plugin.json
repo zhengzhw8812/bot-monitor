@@ -1,0 +1,49 @@
+{
+  "$schema": "https://orca.stably.ai/schemas/orca-plugin.v2.json",
+  "manifestVersion": 2,
+  "id": "bot-monitor",
+  "name": "Orca 监控面板",
+  "version": "0.1.0",
+  "description": "纯只读监控远程 Orca 主机上的群聊动态、Bot 活动流与任务卡片状态。",
+  "engines": {
+    "orca": ">=1.4.246"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [
+    { "kind": "storage:own" },
+    { "kind": "settings:own" }
+  ],
+  "contributes": {
+    "panels": [
+      {
+        "id": "bot-monitor",
+        "title": "Orca 监控面板",
+        "icon": "activity",
+        "ui": "components",
+        "entry": "src/panel.tsx"
+      }
+    ],
+    "settings": [
+      {
+        "key": "defaultPollIntervalSec",
+        "title": "默认刷新间隔（秒）",
+        "description": "群聊与活动流的默认刷新周期（0 表示手动刷新）。",
+        "type": "integer",
+        "default": 10,
+        "enum": [5, 10, 30, 0],
+        "enumLabels": ["5 秒", "10 秒（推荐）", "30 秒", "手动"]
+      },
+      {
+        "key": "cliTimeoutMs",
+        "title": "单次 CLI 超时（毫秒）",
+        "description": "单次远程只读 CLI 调用的超时上限。",
+        "type": "integer",
+        "default": 8000,
+        "minimum": 3000,
+        "maximum": 30000
+      }
+    ]
+  }
+}
