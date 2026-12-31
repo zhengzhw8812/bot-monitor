@@ -421,8 +421,14 @@ test('群聊卡片参与 bot 徽章点击：跳该群详情 + 时间线按该 bo
   })
   view = await mount(panel, { host })
   await view.settled()
-  // 总览有 2 个群聊，群聊卡片里的参与 bot 徽章可点击（真实按钮）
+  // 总览有 2 个群聊，群聊卡片里的参与 bot 徽章可点击（药丸观感按钮：outline + neutral + sm）
   assert.ok(flatText(view.tree()).includes('2 个群聊'))
+  const badgeBtn = view.findAll({ type: 'Button' }).find((b) => b.text === '项目经理')
+  assert.ok(badgeBtn, '参与 bot 应渲染为可点击 Button')
+  assert.equal(badgeBtn!.props.variant, 'outline', '药丸观感按钮 variant=outline（非 ghost 文本态）')
+  assert.equal(badgeBtn!.props.tone, 'neutral')
+  assert.equal(badgeBtn!.props.size, 'sm')
+  assert.ok(String(badgeBtn!.props.tooltip ?? '').includes('项目经理'), 'tooltip 保留')
   await view.press({ text: '项目经理' })
   await view.settled()
 

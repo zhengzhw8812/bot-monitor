@@ -51,11 +51,16 @@ function GroupCard({ group }: { group: GroupChatSnapshot }) {
             <Badge tone="success">执行中：{group.activeBots.join('、')}</Badge>
           ) : null}
           {group.waitingOn ? <Badge tone="warning">{group.waitingOn}</Badge> : null}
+          {/* 参与 bot 徽章：Badge 药丸观感 + 可点击。
+              Orca 组件 schema 约束：Badge 无交互属性（props 仅 tone）；Button/Link 仅接受文本子节点
+              （嵌套 Badge 会被拒渲染：Button accepts only text）；ListItem 必须是 List 直接子项。
+              因此用最贴近药丸徽章的 outline+neutral+sm 按钮承载点击，保留 tooltip/悬停态。 */}
           {group.participants.map((p) => (
             <Button
               key={p.botName}
               size="sm"
-              variant="ghost"
+              variant="outline"
+              tone="neutral"
               tooltip={`查看 ${p.botName} 在该群的最新动态`}
               onPress={() => openGroupForBot(group.groupKey, p.botName)}
             >
