@@ -132,6 +132,7 @@ describe('P3 真实 bot work list 元素字段映射', () => {
     assert.equal(byId.w3.status, 'cancelled', 'stopped → cancelled（枚举无 failed）')
     assert.equal(byId.w4.status, 'unknown', 'unverifiable → unknown')
     assert.equal(byId.w1.branch, '/home/tony/workspace/bot-monitor', 'workspace → branch 兜底')
+    assert.equal(byId.w1.repo, 'bot-monitor', 'workspace 末段 → repo（B2 仓库标签）')
   })
 
   it('worksRaw 空（无 works 键）时不影响 items', () => {

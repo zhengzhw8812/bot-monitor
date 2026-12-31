@@ -186,6 +186,16 @@ export function sortGroups(groups: readonly GroupChatSnapshot[]): GroupChatSnaps
   return [...groups].sort((a, b) => b.lastActivityAt - a.lastActivityAt)
 }
 
+/** V1.2 B2：仓库/工作区双字母缩写（对齐工作区板 FE/FI/AL 色块风格；空→null）。 */
+export function repoAbbrev(repo: string | null | undefined): string | null {
+  const raw = (repo ?? '').trim()
+  if (!raw) return null
+  const parts = raw.split(/[\\/]/).filter(Boolean)
+  const base = parts.length > 0 ? parts[parts.length - 1] : raw
+  const letters = base.replace(/[^A-Za-z0-9]/g, '').toUpperCase()
+  return letters ? letters.slice(0, 2) : null
+}
+
 /** V1.2 B1：置顶群排在最前（置顶组内仍按 lastActivityAt 倒序，其余保持原排序）。 */
 export function sortGroupsWithPins(
   groups: readonly GroupChatSnapshot[],
