@@ -2,7 +2,7 @@
 import { Badge, Box, Button, EmptyState, Heading, RelativeTime, Row, Skeleton, Stack, Text, read } from 'orca'
 import type { GroupChatSnapshot } from '../types'
 import { botRelatedGroups, sortGroups } from './format'
-import { activeSnapshot, openGroup, selectedBot } from './state'
+import { activeSnapshot, openGroup, openGroupForBot, selectedBot } from './state'
 
 export function GroupFeed() {
   const snap = activeSnapshot()
@@ -52,9 +52,15 @@ function GroupCard({ group }: { group: GroupChatSnapshot }) {
           ) : null}
           {group.waitingOn ? <Badge tone="warning">{group.waitingOn}</Badge> : null}
           {group.participants.map((p) => (
-            <Badge key={p.botName} tone="neutral">
+            <Button
+              key={p.botName}
+              size="sm"
+              variant="ghost"
+              tooltip={`查看 ${p.botName} 在该群的最新动态`}
+              onPress={() => openGroupForBot(group.groupKey, p.botName)}
+            >
               {p.botName}
-            </Badge>
+            </Button>
           ))}
         </Row>
         {group.latestPreview ? (

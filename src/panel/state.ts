@@ -137,6 +137,16 @@ export function openGroup(groupKey: string): void {
   set(view, { kind: 'group', groupKey })
 }
 
+/**
+ * 群聊卡片参与 bot 徽章点击：进入该群详情并把 selectedBot 设为该 bot
+ * （详情时间线按该 bot 筛选，复用既有 selectedBot 联动筛选；清除筛选恢复全部）。
+ */
+export function openGroupForBot(groupKey: string, botName: string): void {
+  set(view, { kind: 'group', groupKey })
+  set(selectedBot, botName)
+  set(itemDetail, null)
+}
+
 export function backHome(): void {
   set(view, { kind: 'home' })
 }

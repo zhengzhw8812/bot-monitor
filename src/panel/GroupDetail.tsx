@@ -1,7 +1,7 @@
 // P1 群聊只读详情视图（AC-F2-4：纯只读，无输入框、无发送/操作按钮，仅「返回总览」导航）。
 import { Badge, Box, Button, EmptyState, Heading, RelativeTime, Row, Stack, Text, read } from 'orca'
 import { taskStatusLabel, taskStatusTone } from './format'
-import { activeSnapshot, backHome, view } from './state'
+import { activeSnapshot, backHome, clearBotFilter, selectedBot, view } from './state'
 
 export function GroupDetail() {
   const snap = activeSnapshot()
@@ -21,7 +21,11 @@ export function GroupDetail() {
     )
   }
 
-  const participants = [...group.participants].sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+  const botFilter = read(selectedBot)
+  const allParticipants = [...group.participants].sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+  const participants = botFilter
+    ? allParticipants.filter((p) => p.botName === botFilter)
+    : allParticipants
   const relatedItems = snap ? snap.items.filter((it) => it.chatTitle === group.title) : []
 
   return (
@@ -39,17 +43,33 @@ export function GroupDetail() {
         {group.waitingOn ? <Badge tone="warning">{group.waitingOn}</Badge> : null}
         <Badge tone="neutral">{group.participants.length} 位参与 bot</Badge>
         <RelativeTime at={group.lastActivityAt} format="short" muted />
+        {botFilter ? (
+          <Button size="sm" variant="ghost" onPress={clearBotFilter}>
+            清除筛选（全部）
+          </Button>
+        ) : null}
       </Row>
+      {botFilter ? (
+        <Text size="xs" muted>
+          已筛选：{botFilter} 的最新动态
+        </Text>
+      ) : null}
 
       <Stack gap="sm">
         <Heading level={3}>参与 bot 最新动态</Heading>
         {participants.length === 0 ? (
           <Text size="sm" muted>
-            暂无参与 bot 记录
+            {botFilter ? `${botFilter} 未参与该群聊（清除筛选查看全部参与 bot）` : '暂无参与 bot 记录'}
           </Text>
         ) : (
           participants.map((p) => (
-            <Box key={p.botName} border radius="md" padding="sm" background="card">
+            <Box
+              key={p.botName}
+              border={botFilter === p.botName ? 'accent' : true}
+              radius="md"
+              padding="sm"
+              background={botFilter === p.botName ? 'muted' : 'card'}
+            >
               <Stack gap="xs">
                 <Row justify="between" align="center" gap="xs">
                   <Row gap="xs" align="center">

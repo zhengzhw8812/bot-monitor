@@ -414,3 +414,33 @@ test('可见性上报：面板隐藏时通知 worker 降频（monitor.setVisibil
     '隐藏时应上报 visible=false',
   )
 })
+
+test('群聊卡片参与 bot 徽章点击：跳该群详情 + 时间线按该 bot 筛选 + 清除筛选恢复', async () => {
+  const { host } = monitorHost([env('nas3143', 'nas3143', 'online')], {
+    nas3143: normalSnapshot('nas3143'),
+  })
+  view = await mount(panel, { host })
+  await view.settled()
+  // 总览有 2 个群聊，群聊卡片里的参与 bot 徽章可点击（真实按钮）
+  assert.ok(flatText(view.tree()).includes('2 个群聊'))
+  await view.press({ text: '项目经理' })
+  await view.settled()
+
+  let text = flatText(view.tree())
+  assert.ok(text.includes('已筛选：项目经理 的最新动态'), '详情应显示 bot 筛选提示')
+  assert.ok(text.includes('派单完成，质检员已接单'), '应展示该 bot 的最新动态')
+  assert.ok(!text.includes('最近请求：继续'), '未选中的 bot 条目应被筛掉')
+  // 只读：详情中无输入/写控件
+  const types = collectTypes(view.tree(), new Set<string>())
+  for (const banned of ['Textarea', 'Input', 'Switch', 'Checkbox', 'Slider', 'RadioGroup']) {
+    assert.ok(!types.has(banned), `详情视图不得出现 ${banned}`)
+  }
+
+  // 清除筛选（全部）→ 两个参与 bot 都恢复展示
+  await view.press({ text: '清除筛选（全部）' })
+  await view.settled()
+  text = flatText(view.tree())
+  assert.ok(!text.includes('已筛选：'), '清除后不再显示筛选提示')
+  assert.ok(text.includes('最近请求：继续'), '清除后其他 bot 条目恢复')
+  assert.ok(text.includes('最新回复：派单完成，质检员已接单'), '清除后选中 bot 条目仍在')
+})
