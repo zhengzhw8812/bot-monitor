@@ -1,0 +1,217 @@
+// 面板展示辅助（纯函数，无 orca 依赖，便于单测与渲染共用）。
+import type {
+  BotActivitySnapshot,
+  BotLiveStatus,
+  GroupChatSnapshot,
+  HostSnapshot,
+  ItemCard,
+  SyncHealth,
+  TaskStatus,
+  WorkCard,
+} from '../types'
+
+const pad2 = (n: number): string => String(n).padStart(2, '0')
+
+/** HH:mm:ss（精确到秒，AC-F5-2 / AC-F5-3）。 */
+export function clockTime(ts: number | null | undefined): string {
+  if (ts === null || ts === undefined) return '—'
+  const d = new Date(ts)
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`
+}
+
+export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
+
+export const SYNC_LABEL: Record<SyncHealth, string> = {
+  idle: '空闲',
+  syncing: '同步中',
+  online: '正常',
+  stale: '滞后',
+  unreachable: '不可达',
+}
+
+export const SYNC_TONE: Record<SyncHealth, Tone> = {
+  idle: 'neutral',
+  syncing: 'accent',
+  online: 'success',
+  stale: 'warning',
+  unreachable: 'danger',
+}
+
+export function syncLabel(h: SyncHealth): string {
+  return SYNC_LABEL[h] ?? '空闲'
+}
+
+export function syncTone(h: SyncHealth): Tone {
+  return SYNC_TONE[h] ?? 'neutral'
+}
+
+/** Bot 状态权重：working > needs_you > waiting > idle > offline > unknown（AC-F3-2）。 */
+export const BOT_STATUS_WEIGHT: Record<BotLiveStatus, number> = {
+  working: 5,
+  needs_you: 4,
+  waiting: 3,
+  idle: 2,
+  offline: 1,
+  unknown: 0,
+}
+
+export function botStatusLabel(status: BotLiveStatus, paused = false): string {
+  switch (status) {
+    case 'working':
+      return '执行中'
+    case 'needs_you':
+      return '待拍板'
+    case 'waiting':
+      return '等待外部'
+    case 'idle':
+      return '空闲'
+    case 'offline':
+      return paused ? '已暂停' : '离线'
+    default:
+      return '状态未知'
+  }
+}
+
+export function botStatusTone(status: BotLiveStatus): Tone {
+  switch (status) {
+    case 'working':
+      return 'success'
+    case 'needs_you':
+      return 'warning'
+    case 'waiting':
+      return 'accent'
+    case 'offline':
+      return 'danger'
+    case 'idle':
+    case 'unknown':
+    default:
+      return 'neutral'
+  }
+}
+
+export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
+  needs_you: '待拍板',
+  in_progress: '进行中',
+  waiting: '等待外部',
+  planned: '待办',
+  done: '已完成',
+  cancelled: '已取消',
+  unknown: '未知',
+}
+
+export function taskStatusLabel(status: TaskStatus): string {
+  return TASK_STATUS_LABEL[status] ?? '未知'
+}
+
+export function taskStatusTone(status: TaskStatus): Tone {
+  switch (status) {
+    case 'needs_you':
+      return 'warning'
+    case 'in_progress':
+      return 'accent'
+    case 'done':
+      return 'success'
+    case 'waiting':
+    case 'planned':
+    case 'cancelled':
+    case 'unknown':
+    default:
+      return 'neutral'
+  }
+}
+
+/** 已完成/已取消（AC-F4-4 折叠口径）。 */
+export function isDoneStatus(status: TaskStatus): boolean {
+  return status === 'done' || status === 'cancelled'
+}
+
+/** 群聊按最后活跃时间倒序（AC-F2-1）。 */
+export function sortGroups(groups: readonly GroupChatSnapshot[]): GroupChatSnapshot[] {
+  return [...groups].sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+}
+
+/** Bot 按状态权重降序，同权重按最近活跃时间降序（AC-F3-2）。 */
+export function sortBots(bots: readonly BotActivitySnapshot[]): BotActivitySnapshot[] {
+  return [...bots].sort((a, b) => {
+    const w = BOT_STATUS_WEIGHT[b.status] - BOT_STATUS_WEIGHT[a.status]
+    if (w !== 0) return w
+    return (b.lastKnownActivityAt ?? 0) - (a.lastKnownActivityAt ?? 0)
+  })
+}
+
+/** 与某个 bot 相关的群聊（它是参与成员或当前执行者）——联动筛选（AC-F3-3）。 */
+export function botRelatedGroups(groups: readonly GroupChatSnapshot[], botName: string): GroupChatSnapshot[] {
+  return groups.filter(
+    (g) => g.activeBots.includes(botName) || g.participants.some((p) => p.botName === botName),
+  )
+}
+
+export function botRelatedWorks(works: readonly WorkCard[], botName: string): WorkCard[] {
+  return works.filter((w) => w.botName === botName)
+}
+
+export function botRelatedItems(
+  snapshot: HostSnapshot,
+  botName: string,
+): ItemCard[] {
+  const relatedWorkIds = new Set(botRelatedWorks(snapshot.works, botName).map((w) => w.workId))
+  const relatedGroupTitles = new Set(botRelatedGroups(snapshot.groups, botName).map((g) => g.title))
+  return snapshot.items.filter(
+    (it) =>
+      it.ownerName === botName ||
+      it.assigneeName === botName ||
+      it.linkedWorkIds.some((id) => relatedWorkIds.has(id)) ||
+      snapshot.works.some((w) => w.linkedItemNumber === it.itemNumber && relatedWorkIds.has(w.workId)) ||
+      (it.chatTitle !== null && relatedGroupTitles.has(it.chatTitle)),
+  )
+}
+
+export type TypeFilter = 'all' | 'item' | 'work'
+export type StatusFilter = 'all' | TaskStatus
+
+export interface TaskCardView {
+  kind: 'item' | 'work'
+  key: string
+  status: TaskStatus
+  updatedAt: number | null
+  item?: ItemCard
+  work?: WorkCard
+}
+
+/** 统一 Item / Work 卡片并应用类型 + 状态 + bot 联动筛选（AC-F4-1 / AC-F3-3）。 */
+export function selectTaskCards(
+  snapshot: HostSnapshot,
+  opts: { type: TypeFilter; status: StatusFilter; bot: string | null },
+): TaskCardView[] {
+  const { type, status, bot } = opts
+  const cards: TaskCardView[] = []
+  if (type !== 'work') {
+    const items = bot ? botRelatedItems(snapshot, bot) : snapshot.items
+    for (const it of items) {
+      if (status !== 'all' && it.status !== status) continue
+      cards.push({ kind: 'item', key: `item-${it.itemNumber}`, status: it.status, updatedAt: it.updatedAt, item: it })
+    }
+  }
+  if (type !== 'item') {
+    const works = bot ? botRelatedWorks(snapshot.works, bot) : snapshot.works
+    for (const w of works) {
+      if (status !== 'all' && w.status !== status) continue
+      cards.push({ kind: 'work', key: `work-${w.workId}`, status: w.status, updatedAt: w.updatedAt, work: w })
+    }
+  }
+  cards.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+  return cards
+}
+
+/** 已完成折叠：默认只展示最近 10 条（AC-F4-4）。 */
+export const DONE_VISIBLE_LIMIT = 10
+
+export function splitDone(cards: readonly TaskCardView[]): { active: TaskCardView[]; done: TaskCardView[] } {
+  const active: TaskCardView[] = []
+  const done: TaskCardView[] = []
+  for (const c of cards) {
+    if (isDoneStatus(c.status)) done.push(c)
+    else active.push(c)
+  }
+  return { active, done }
+}
