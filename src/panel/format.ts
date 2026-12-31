@@ -186,6 +186,19 @@ export function sortGroups(groups: readonly GroupChatSnapshot[]): GroupChatSnaps
   return [...groups].sort((a, b) => b.lastActivityAt - a.lastActivityAt)
 }
 
+/** V1.2 B1：置顶群排在最前（置顶组内仍按 lastActivityAt 倒序，其余保持原排序）。 */
+export function sortGroupsWithPins(
+  groups: readonly GroupChatSnapshot[],
+  pinned: readonly string[],
+): GroupChatSnapshot[] {
+  const sorted = sortGroups(groups)
+  if (!pinned || pinned.length === 0) return sorted
+  const pinSet = new Set(pinned)
+  const top = sorted.filter((g) => pinSet.has(g.groupKey))
+  const rest = sorted.filter((g) => !pinSet.has(g.groupKey))
+  return [...top, ...rest]
+}
+
 /** Bot 按状态权重降序，同权重按最近活跃时间降序（AC-F3-2）。 */
 export function sortBots(bots: readonly BotActivitySnapshot[]): BotActivitySnapshot[] {
   return [...bots].sort((a, b) => {
