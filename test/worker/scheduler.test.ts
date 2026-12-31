@@ -138,6 +138,135 @@ describe('失败保留快照与指数退避', () => {
   })
 })
 
+describe('P2-B/P2-C 按通道失败与快照保留', () => {
+  it('activity 持续失败 + tasks 成功 → health 保持 stale 且 activity 退避升级', async () => {
+    let actFail = true
+    const p = fakeProvider({
+      async fetchDirectory() {
+        return { bots: [{ name: 'bot1' }] }
+      },
+      async fetchActivity() {
+        if (actFail) throw new Error('bot.chats timeout')
+        return { worktrees: [], chatsByBot: { bot1: [] } }
+      },
+      async fetchTasks(envId) {
+        return { items: [{ number: 1, title: `${envId}-item`, status: 'in_progress' }], works: [] }
+      },
+    })
+    const now = { t: 0 }
+    const s = setup(p, now)
+    await s.loadEnvironments()
+    await s.refresh('envA', ['directory', 'activity', 'tasks'])
+    assert.equal(s.getSnapshot('envA').sync.health, 'stale', 'activity 失败即 stale')
+
+    // tasks 再次成功，不得把 activity 的错误/退避清零
+    now.t += 5_000
+    await s.refresh('envA', ['tasks'])
+    let snap = s.getSnapshot('envA')
+    assert.equal(snap.sync.health, 'stale', 'tasks 成功不得掩盖 activity 失败')
+    assert.equal(snap.sync.channels.activity.lastError, 'bot.chats timeout')
+    assert.equal(snap.sync.channels.activity.consecutiveFailures, 1)
+    assert.equal(snap.sync.channels.activity.nextRetryAt, 0 + 10_000)
+
+    // activity 再失败一次 → 退避升到 20s（独立于 tasks 的成功）
+    now.t = 10_000
+    await s.refresh('envA', ['activity'])
+    snap = s.getSnapshot('envA')
+    assert.equal(snap.sync.channels.activity.consecutiveFailures, 2)
+    assert.equal(snap.sync.channels.activity.nextRetryAt, 10_000 + 20_000)
+    assert.equal(snap.sync.consecutiveFailures, 2)
+    assert.equal(snap.sync.nextRetryAt, 10_000 + 20_000)
+    assert.equal(snap.sync.health, 'stale')
+
+    // activity 恢复 → online 且退避清零
+    actFail = false
+    now.t += 20_000
+    await s.refresh('envA', ['activity'])
+    snap = s.getSnapshot('envA')
+    assert.equal(snap.sync.health, 'online')
+    assert.equal(snap.sync.channels.activity.consecutiveFailures, 0)
+    assert.equal(snap.sync.channels.activity.nextRetryAt, null)
+    assert.equal(snap.sync.consecutiveFailures, 0)
+  })
+
+  it('tasks 通道失败（works 拉取抛错）→ 保留旧 works 快照不清空', async () => {
+    let worksFail = false
+    const p = fakeProvider({
+      async fetchDirectory() {
+        return { bots: [{ name: 'bot1' }] }
+      },
+      async fetchActivity() {
+        return { worktrees: [], chatsByBot: { bot1: [] } }
+      },
+      async fetchTasks(envId) {
+        if (worksFail) throw new Error('bot.work.list failed')
+        return {
+          items: [{ number: 1, title: `${envId}-item`, status: 'in_progress' }],
+          works: [{ workId: 'w1', title: '旧 work', status: 'in_progress', linkedItemNumber: 1 }],
+        }
+      },
+    })
+    const now = { t: 0 }
+    const s = setup(p, now)
+    await s.loadEnvironments()
+    await s.refresh('envA', ['directory', 'activity', 'tasks'])
+    assert.equal(s.getSnapshot('envA').works.length, 1)
+    worksFail = true
+    now.t += 30_000
+    const snap = await s.refresh('envA', ['tasks'])
+    assert.equal(snap.sync.health, 'stale')
+    assert.equal(snap.works.length, 1, 'works 失败不得用空数组覆盖旧快照')
+    assert.equal(snap.works[0].workId, 'w1')
+    assert.equal(snap.sync.channels.tasks.lastError, 'bot.work.list failed')
+  })
+
+  it('getItemDetail 从快照 works 填充 linkedWorks', async () => {
+    const prev = { t: 0 }
+    const p = fakeProvider({
+      async fetchDirectory() {
+        return { bots: [{ name: 'bot1' }] }
+      },
+      async fetchActivity() {
+        return { worktrees: [], chatsByBot: { bot1: [] } }
+      },
+      async fetchTasks(envId) {
+        return {
+          items: [{ number: 189, title: `${envId}-item`, status: 'in_progress' }],
+          works: [
+            { workId: 'w1', title: '数据层', status: 'in_progress', linkedItemNumber: 189 },
+            { workId: 'w2', title: '无关工作', status: 'in_progress', linkedItemNumber: 999 },
+          ],
+        }
+      },
+      async fetchItemDetail(_envId, itemNumber) {
+        return {
+          item: {
+            itemNumber,
+            title: '数据层',
+            status: 'in_progress',
+            ownerName: null,
+            assigneeName: null,
+            chatTitle: null,
+            question: null,
+            wait: null,
+            links: [],
+            updatedAt: null,
+            linkedWorkIds: [],
+          },
+          linkedWorks: [],
+        }
+      },
+    })
+    const s = setup(p, prev)
+    await s.loadEnvironments()
+    await s.refresh('envA')
+    const detail = await s.getItemDetail('envA', 189)
+    assert.ok(detail)
+    assert.deepEqual(detail.linkedWorks.map((w) => w.workId), ['w1'])
+    assert.deepEqual(detail.item.linkedWorkIds, ['w1'])
+  })
+})
+
 describe('四档刷新与可见性降频', () => {
   it('手动档（0）tick 不触发刷新；10s 档 tick 到期触发', async () => {
     const p = fakeProvider()

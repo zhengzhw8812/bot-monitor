@@ -1,0 +1,14 @@
+{
+  "name": "bot-monitor",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Orca 监控面板 V1 插件（纯只读）",
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "orca plugin test ."
+  }
+}

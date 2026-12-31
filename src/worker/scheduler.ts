@@ -61,6 +61,8 @@ export class MonitorScheduler {
   private readonly snapshots = new Map<string, HostSnapshot>()
   private readonly inFlight = new Map<string, Promise<void>>()
   private readonly nextDue = new Map<string, number>()
+  /** 按 env×channel 维度记连续失败次数（P2-B：退避互不干扰）。 */
+  private readonly channelFailures = new Map<string, number>()
   private readonly lastRaw = new Map<string, { directory?: RawJson; activity?: RawJson; tasks?: RawJson }>()
 
   private intervalSec: PollIntervalSec
@@ -137,12 +139,14 @@ export class MonitorScheduler {
       const raw = this.lastRaw.get(envId) ?? {}
       if (channel === 'directory') {
         raw.directory = await this.provider.fetchDirectory(envId)
+        const prevBots = snap.bots
         snap.bots = fuseBots(
           raw.directory?.bots ?? [],
           raw.activity?.chatsByBot ?? {},
           raw.activity?.worktrees ?? [],
           snap.items,
           snap.groups,
+          { chatsFailed: raw.activity?.chatsFailed, prevBots },
         )
       } else if (channel === 'activity') {
         // 若 directory 尚未加载（如 tick 先到 activity 档），先补拉名录保证 bot chats 有目标
@@ -152,6 +156,7 @@ export class MonitorScheduler {
         }
         const botNames = (raw.directory?.bots ?? []).map((b: any) => String(b?.name ?? '')).filter(Boolean)
         raw.activity = await this.provider.fetchActivity(envId, botNames)
+        const prevBots = snap.bots
         snap.groups = aggregateGroups(envId, raw.activity?.chatsByBot ?? {})
         snap.bots = fuseBots(
           raw.directory?.bots ?? [],
@@ -159,6 +164,7 @@ export class MonitorScheduler {
           raw.activity?.worktrees ?? [],
           snap.items,
           snap.groups,
+          { chatsFailed: raw.activity?.chatsFailed, prevBots },
         )
       } else {
         raw.tasks = await this.provider.fetchTasks(envId, [])
@@ -174,26 +180,73 @@ export class MonitorScheduler {
       }
       this.lastRaw.set(envId, raw)
       const now = this.now()
-      snap.sync.channels[channel] = { lastSuccessAt: now, lastError: null }
-      snap.sync.lastSuccessAt = now
-      snap.sync.lastError = null
-      snap.sync.consecutiveFailures = 0
-      snap.sync.nextRetryAt = null
-      snap.sync.health = 'online'
+      const key = `${envId}:${channel}`
+      this.channelFailures.set(key, 0)
+      const prevState = snap.sync.channels[channel]
+      snap.sync.channels[channel] = {
+        lastSuccessAt: now,
+        lastError: null,
+        consecutiveFailures: 0,
+        nextRetryAt: null,
+        lastAttemptAt: startedAt,
+      }
+      void prevState
+      this.recomputeSyncHealth(snap)
       this.scheduleNext(envId, channel, now)
       this.emit(snap)
     } catch (err) {
       const now = this.now()
       const msg = err instanceof Error ? err.message : String(err)
-      snap.sync.channels[channel].lastError = msg
-      snap.sync.lastError = msg
-      snap.sync.consecutiveFailures++
-      const step = BACKOFF_STEPS[Math.min(snap.sync.consecutiveFailures - 1, BACKOFF_STEPS.length - 1)]
-      snap.sync.nextRetryAt = now + step
+      const key = `${envId}:${channel}`
+      const count = (this.channelFailures.get(key) ?? 0) + 1
+      this.channelFailures.set(key, count)
+      const step = BACKOFF_STEPS[Math.min(count - 1, BACKOFF_STEPS.length - 1)]
+      const nextRetryAt = now + step
+      // P2-B：失败/退避按通道维度独立记录；聚合 health/lastError 由 recompute 得出最差值
+      const prevState = snap.sync.channels[channel]
+      snap.sync.channels[channel] = {
+        ...prevState,
+        lastError: msg,
+        consecutiveFailures: count,
+        nextRetryAt,
+        lastAttemptAt: startedAt,
+      }
       // 快照内容保持不动（AC-F5-3 失败保留上一份成功快照）
-      snap.sync.health = snap.sync.lastSuccessAt ? 'stale' : 'unreachable'
-      this.nextDue.set(`${envId}:${channel}`, now + step)
+      this.recomputeSyncHealth(snap)
+      this.nextDue.set(key, nextRetryAt)
       this.emit(snap)
+    }
+  }
+
+  /** P2-B：快照级健康态按三通道聚合（最差通道决定 stale/unreachable）。 */
+  private recomputeSyncHealth(snap: HostSnapshot): void {
+    const channels: PollChannel[] = ['directory', 'activity', 'tasks']
+    let anyError = false
+    let maxFailures = 0
+    let earliestRetry: number | null = null
+    let firstError: string | null = null
+    let maxSuccess: number | null = null
+    for (const ch of channels) {
+      const st = snap.sync.channels[ch]
+      if (st.lastError) {
+        anyError = true
+        maxFailures = Math.max(maxFailures, st.consecutiveFailures ?? 0)
+        if (st.nextRetryAt != null && (earliestRetry == null || st.nextRetryAt < earliestRetry)) {
+          earliestRetry = st.nextRetryAt
+        }
+        if (firstError == null) firstError = st.lastError
+      }
+      if (st.lastSuccessAt != null && (maxSuccess == null || st.lastSuccessAt > maxSuccess)) {
+        maxSuccess = st.lastSuccessAt
+      }
+    }
+    snap.sync.lastSuccessAt = maxSuccess
+    snap.sync.consecutiveFailures = maxFailures
+    snap.sync.lastError = firstError
+    snap.sync.nextRetryAt = earliestRetry
+    snap.sync.health = anyError ? (maxSuccess != null ? 'stale' : 'unreachable') : 'online'
+    if (!anyError && maxSuccess != null) {
+      snap.sync.health = 'online'
     }
   }
 
@@ -283,7 +336,17 @@ export class MonitorScheduler {
   }
 
   async getItemDetail(envId: string, itemNumber: number): Promise<ItemDetail | null> {
-    return this.provider.fetchItemDetail(envId, itemNumber)
+    const detail = await this.provider.fetchItemDetail(envId, itemNumber)
+    if (!detail) return null
+    // Fix 5：从本环境缓存快照 works 按 item.linkedWorkIds / work.linkedItemNumber 过滤填充
+    const works = this.snapshots.get(envId)?.works ?? []
+    const ids = new Set(detail.item.linkedWorkIds ?? [])
+    const linked = works.filter((w) => ids.has(w.workId) || w.linkedItemNumber === itemNumber)
+    detail.linkedWorks = linked
+    if (!detail.item.linkedWorkIds || detail.item.linkedWorkIds.length === 0) {
+      detail.item.linkedWorkIds = linked.map((w) => w.workId)
+    }
+    return detail
   }
 
   private emit(snap: HostSnapshot): void {

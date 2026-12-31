@@ -38,6 +38,11 @@ export interface EnvironmentSummary {
 export interface ChannelSyncState {
   lastSuccessAt: number | null
   lastError: string | null
+  /** 本通道连续失败次数（V1.2：按通道维度退避，不因其他通道成功而重置）。 */
+  consecutiveFailures?: number
+  /** 本通道下次自动重试时间（ms；无失败时为 null）。 */
+  nextRetryAt?: number | null
+  lastAttemptAt?: number | null
 }
 
 export interface HostSnapshot {

@@ -145,8 +145,11 @@ export function fuseBots(
   worktrees: RawJson[],
   items: ItemCard[],
   groups: GroupChatSnapshot[],
+  opts: { chatsFailed?: string[]; prevBots?: BotActivitySnapshot[] } = {},
 ): BotActivitySnapshot[] {
   const liveIdx = indexWorktreeLive(worktrees)
+  const failedSet = new Set(opts.chatsFailed ?? [])
+  const prevByBot = new Map((opts.prevBots ?? []).map((b) => [b.botName, b]))
   const seen = new Set<string>()
   const out: BotActivitySnapshot[] = []
   for (const b of directoryBots ?? []) {
@@ -154,7 +157,9 @@ export function fuseBots(
     if (!name || seen.has(name)) continue
     seen.add(name)
     const chats = chatsByBot[name] ?? []
-    const hasChatData = Object.prototype.hasOwnProperty.call(chatsByBot, name)
+    // P2-A（AC-F3-4）：失败/未拉取的 bot 无 chats 键，不视为「已采集的空数据」
+    const hasChatData =
+      Object.prototype.hasOwnProperty.call(chatsByBot, name) && !failedSet.has(name)
     const live = liveIdx.get(name)
     const openChat = chats.find((c) => c && c.home !== true && c.lastTurn?.state === 'open')
     const lastChatAt = chats.reduce((mx, c) => Math.max(mx, typeof c?.lastActivityAt === 'number' ? c.lastActivityAt : 0), 0)
@@ -185,7 +190,10 @@ export function fuseBots(
     } else {
       status = 'unknown'
     }
-    const lastKnownActivityAt = lastChatAt > 0 ? lastChatAt : live?.startedAt ?? null
+    // unknown 时保留最后已知活跃时间（AC-F3-4），绝不伪造 idle
+    const prevLast = prevByBot.get(name)?.lastKnownActivityAt ?? null
+    const lastKnownActivityAt =
+      lastChatAt > 0 ? lastChatAt : (live?.startedAt ?? prevLast ?? null)
     out.push({ botName: name, status, contextSummary, lastKnownActivityAt, paused })
   }
   out.sort((a, b) => {

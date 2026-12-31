@@ -89,6 +89,7 @@ export class CliEnvironmentProvider implements MonitorDataProvider {
     // worktree.ps 单次覆盖全局；bot.chats 逐 bot 限流拉取（并发上限 3）
     const worktreePs = await this.call({ command: 'worktree.ps', environmentId: envId })
     const chatsByBot: Record<string, RawJson[]> = {}
+    const chatsFailed: string[] = []
     await Promise.all(
       bots.map((bot) =>
         this.chatLimit(async () => {
@@ -100,8 +101,9 @@ export class CliEnvironmentProvider implements MonitorDataProvider {
             })
             chatsByBot[bot] = Array.isArray(r.chats) ? r.chats : []
           } catch {
-            // 单 bot 拉取失败：不整体失败，normalizer 将标「状态未知」（AC-F3-4）
-            chatsByBot[bot] = []
+            // P2-A（AC-F3-4）：单 bot 拉取失败不写键（显式失败标记）——
+            // normalizer 据此判 unknown，绝不伪造 idle
+            chatsFailed.push(bot)
           }
         }),
       ),
@@ -109,13 +111,24 @@ export class CliEnvironmentProvider implements MonitorDataProvider {
     return {
       worktrees: Array.isArray(worktreePs.worktrees) ? worktreePs.worktrees : [],
       chatsByBot,
+      chatsFailed,
     }
   }
 
   async fetchTasks(envId: string, _bots: string[], _signal?: AbortSignal): Promise<RawJson> {
-    const itemsRaw = await this.call({ command: 'bot.item.list', environmentId: envId, booleanFlags: ['--everyone', '--all'], flags: { '--limit': '100' } })
-    const worksRaw = await this.call({ command: 'bot.work.list', environmentId: envId }).catch(() => ({ works: [] }))
-    return { items: Array.isArray(itemsRaw.items) ? itemsRaw.items : [], works: Array.isArray(worksRaw.works) ? worksRaw.works : [] }
+    const itemsRaw = await this.call({
+      command: 'bot.item.list',
+      environmentId: envId,
+      booleanFlags: ['--everyone', '--all'],
+      flags: { '--limit': '100' },
+    })
+    // P2-C（AC-F5-3）：bot.work.list 失败必须抛出，让 tasks 通道整体走失败保快照
+    // （绝不能用空数组静默覆盖上一份成功快照的 works）
+    const worksRaw = await this.call({ command: 'bot.work.list', environmentId: envId })
+    return {
+      items: Array.isArray(itemsRaw.items) ? itemsRaw.items : [],
+      works: Array.isArray(worksRaw.works) ? worksRaw.works : [],
+    }
   }
 
   async fetchItemDetail(envId: string, itemNumber: number, _signal?: AbortSignal): Promise<ItemDetail | null> {

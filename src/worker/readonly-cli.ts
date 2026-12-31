@@ -3,7 +3,11 @@
 // 每次调用写环形审计日志；写操作计数恒 0（AC-RO-3）。
 import { execFile } from 'node:child_process'
 import * as fs from 'node:fs'
+import * as os from 'node:os'
 import * as path from 'node:path'
+import type { ReadOnlyAuditStats } from '../types'
+
+export type { ReadOnlyAuditStats }
 
 /** 只读命令白名单 ID（注册表键，不接受自由命令数组）。 */
 export type ReadOnlyCommandId =
@@ -19,29 +23,34 @@ export type ReadOnlyCommandId =
 interface CommandSpec {
   readonly prefix: readonly string[]
   readonly requiresEnvironment: boolean
+  /** 允许的键值 flag（必须带值）。 */
   readonly allowedFlags: ReadonlySet<string>
+  /** 允许的纯布尔开关（不得带值，与 allowedFlags 严格分离）。 */
+  readonly booleanAllowed: ReadonlySet<string>
   readonly positionalPattern?: RegExp
 }
 
 /** 只读命令注册表（结构化，禁止自由拼命令）。 */
 export const READ_ONLY_ALLOWLIST: Record<ReadOnlyCommandId, CommandSpec> = {
-  'environment.list': { prefix: ['environment', 'list'], requiresEnvironment: false, allowedFlags: new Set([]) },
-  'host.list': { prefix: ['host', 'list'], requiresEnvironment: false, allowedFlags: new Set([]) },
-  'bot.list': { prefix: ['bot', 'list'], requiresEnvironment: true, allowedFlags: new Set([]) },
-  'bot.chats': { prefix: ['bot', 'chats'], requiresEnvironment: true, allowedFlags: new Set(['--bot', '--all']) },
-  'bot.work.list': { prefix: ['bot', 'work', 'list'], requiresEnvironment: true, allowedFlags: new Set(['--bot']) },
+  'environment.list': { prefix: ['environment', 'list'], requiresEnvironment: false, allowedFlags: new Set([]), booleanAllowed: new Set([]) },
+  'host.list': { prefix: ['host', 'list'], requiresEnvironment: false, allowedFlags: new Set([]), booleanAllowed: new Set([]) },
+  'bot.list': { prefix: ['bot', 'list'], requiresEnvironment: true, allowedFlags: new Set([]), booleanAllowed: new Set([]) },
+  'bot.chats': { prefix: ['bot', 'chats'], requiresEnvironment: true, allowedFlags: new Set(['--bot']), booleanAllowed: new Set(['--all']) },
+  'bot.work.list': { prefix: ['bot', 'work', 'list'], requiresEnvironment: true, allowedFlags: new Set(['--bot']), booleanAllowed: new Set([]) },
   'bot.item.list': {
     prefix: ['bot', 'item', 'list'],
     requiresEnvironment: true,
-    allowedFlags: new Set(['--bot', '--everyone', '--all', '--status', '--limit', '--cursor']),
+    allowedFlags: new Set(['--bot', '--status', '--limit', '--cursor']),
+    booleanAllowed: new Set(['--everyone', '--all']),
   },
   'bot.item.show': {
     prefix: ['bot', 'item', 'show'],
     requiresEnvironment: true,
     allowedFlags: new Set(['--after']),
+    booleanAllowed: new Set([]),
     positionalPattern: /^\d{1,9}$/,
   },
-  'worktree.ps': { prefix: ['worktree', 'ps'], requiresEnvironment: true, allowedFlags: new Set(['--since']) },
+  'worktree.ps': { prefix: ['worktree', 'ps'], requiresEnvironment: true, allowedFlags: new Set(['--since']), booleanAllowed: new Set([]) },
 }
 
 /** 三层防线命中的违规错误（执行前硬拒绝，不启动任何进程）。 */
@@ -86,7 +95,14 @@ export function resolveOrcaBinary(env: NodeJS.ProcessEnv = process.env): string 
       }
     }
   }
-  for (const candidate of ['/usr/local/bin/orca', '/usr/bin/orca']) {
+  const home = os.homedir()
+  const candidates = [
+    path.join(home, '.orca', 'cli', 'bin', 'orca'),
+    path.join(home, '.local', 'bin', 'orca'),
+    '/usr/local/bin/orca',
+    '/usr/bin/orca',
+  ]
+  for (const candidate of candidates) {
     try {
       fs.accessSync(candidate, fs.constants.X_OK)
       return candidate
@@ -204,8 +220,12 @@ export function buildReadOnlyArgv(req: ReadOnlyRequest): { orcaBin: string; argv
     flags.values[k] = v
   }
   for (const b of req.booleanFlags ?? []) {
-    if (!spec.allowedFlags.has(b)) {
+    if (!spec.booleanAllowed.has(b)) {
       throw new ReadOnlyViolationError(`布尔 flag 不在白名单: ${b}`, req.command)
+    }
+    if (spec.allowedFlags.has(b)) {
+      // 双重保险：键值 flag 不允许当布尔传入（避免歧义 argv）
+      throw new ReadOnlyViolationError(`flag 须带值，不可作布尔开关: ${b}`, req.command)
     }
     flags.booleans.push(b)
   }

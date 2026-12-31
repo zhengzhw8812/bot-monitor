@@ -87,6 +87,24 @@ describe('P2 Bot 状态融合', () => {
     assert.equal(new Set(result.map((r) => r.botName)).size, bots.length)
   })
 
+  it('P2-A：chats 拉取失败的 bot 标 unknown（不标 idle）并保留最后已知时间', () => {
+    const prev = [
+      { botName: 'b-failed', status: 'idle' as const, contextSummary: null, lastKnownActivityAt: 777, paused: false },
+    ]
+    const r = fuseBots(
+      [{ name: 'b-failed' }, { name: 'b-empty' }],
+      { 'b-empty': [] }, // b-failed 无键（失败不写键）
+      [],
+      [],
+      [],
+      { chatsFailed: ['b-failed'], prevBots: prev },
+    )
+    const byName = Object.fromEntries(r.map((x) => [x.botName, x]))
+    assert.equal(byName['b-failed'].status, 'unknown')
+    assert.equal(byName['b-failed'].lastKnownActivityAt, 777, 'unknown 应保留最后已知活跃时间')
+    assert.equal(byName['b-empty'].status, 'idle', '真实空 chats 仍为 idle')
+  })
+
   it('worktree ps 的 botHome working 状态参与融合', () => {
     const worktrees = [{ workspaceKind: 'botHome', bot: 'b-unknown', status: 'working', agents: [{ state: 'working', toolName: 'bash' }] }]
     const r = fuseBots([{ name: 'b-unknown' }], {}, worktrees, [], [])
