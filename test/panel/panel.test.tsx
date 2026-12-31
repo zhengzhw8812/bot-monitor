@@ -456,37 +456,67 @@ test('群聊卡片参与 bot 徽章点击：跳该群详情 + 时间线按该 bo
 })
 
 
-test('参与 bot 徽章着色：按快照状态取色，无 bot 数据时回落 neutral', async () => {
+test('A1 按群着色：同名 bot 跨群不串色 + 状态行去重', async () => {
   const snap = normalSnapshot('nas3143')
-  // 移除其中一个 bot 的实时状态（模拟快照缺该 bot）→ 徽章应回落 neutral
-  snap.bots = snap.bots.filter((b) => b.botName !== '项目经理')
-  // 另造一个 needs_you 状态 bot 参与群聊
-  snap.bots.push({
-    botName: '质量控制',
-    status: 'needs_you',
-    contextSummary: null,
-    lastKnownActivityAt: 1000,
-    paused: false,
-  } as any)
-  snap.groups[0].participants.push({
-    botName: '质量控制',
-    lastActivityAt: 1000,
+  // 群 1：项目经理 在 activeBots（且 waitingOn 重复点名同一 bot，验证状态区去重）
+  snap.groups[0].activeBots = ['项目经理']
+  snap.groups[0].waitingOn = '项目经理 处理中'
+  // 群 2：项目经理 只是参与 bot（不在本群 activeBots/waitingOn）
+  snap.groups[1].participants.push({
+    botName: '项目经理',
+    lastActivityAt: 9000,
     turnState: 'settled',
-    lastSaid: '等待拍板',
+    lastSaid: '路过打个招呼',
     lastAsked: null,
     home: false,
     closed: false,
   })
+  snap.groups[1].activeBots = []
+  snap.groups[1].waitingOn = null
+  // 群 1 的 阿文 不在 activeBots（不再是本群执行中）→ 应回落 neutral
   const { host } = monitorHost([env('nas3143', 'nas3143', 'online')], { nas3143: snap })
   view = await mount(panel, { host })
   await view.settled()
-  const btns = view.findAll({ type: 'Button' })
-  const missing = btns.find((b) => b.text === '项目经理')
-  assert.ok(missing, '缺数据的 bot 徽章仍渲染')
-  assert.equal(missing!.props.tone, 'neutral', '快照无该 bot → neutral')
-  const needs = btns.find((b) => b.text === '质量控制')
-  assert.ok(needs, 'needs_you bot 徽章存在')
-  assert.equal(needs!.props.tone, 'warning', 'needs_you → warning（与 P2 状态徽标一致）')
-  const working = btns.find((b) => b.text === 'glm一线程序员阿文')
-  assert.equal(working!.props.tone, 'success', 'working → success')
+
+  // 群 1 卡片里的 项目经理 徽章 success（本群执行中）
+  const pmButtons = view.findAll({ type: 'Button' }).filter((b) => b.text === '项目经理')
+  assert.equal(pmButtons.length, 2, '两个群各有一个 项目经理 徽章')
+  const tones = pmButtons.map((b) => b.props.tone).sort()
+  assert.deepEqual(tones.sort(), ['neutral', 'success'].sort(), '仅群 1 绿色，群 2 不串色 neutral')
+  // 阿文 在群 1 但不在 activeBots → neutral（按群着色，不再按全局 bot 状态）
+  const awen = view.findAll({ type: 'Button' }).find((b) => b.text === 'glm一线程序员阿文')
+  assert.equal(awen!.props.tone, 'neutral', '非本群 activeBots → neutral')
+
+  // 状态行去重：群 1 只出现一条「● 执行中：项目经理」，不再出现重复的「项目经理 处理中」Badge
+  const text = flatText(view.tree())
+  assert.ok(text.includes('● 执行中：项目经理'), '群 1 展示执行中概要行')
+  assert.ok(!text.includes('项目经理 处理中'), 'waitingOn 与 activeBots 同 bot 时不重复展示')
+  assert.ok(!text.includes('执行中：项目经理●'), 'only one status line')
+})
+
+test('A1 按群着色纯函数：waitingOn 点名 bot → warning；执行中优先且不重复', async () => {
+  const { participantTone, groupStatusSummary } = await import('../../src/panel/format')
+  const base = normalSnapshot('nas3143').groups[0]
+  // waitingOn 点名 阿武（非 activeBots）→ 黄
+  const gWait = { ...base, activeBots: [], waitingOn: '等待 阿武' }
+  assert.equal(participantTone(gWait, '阿武'), 'warning')
+  assert.equal(participantTone(gWait, '阿文'), 'neutral')
+  assert.deepEqual(groupStatusSummary(gWait), { tone: 'warning', text: '● 等待 阿武' })
+  // activeBots 优先：同 bot 的 waitingOn 描述不重复输出第二条
+  const gActive = { ...base, activeBots: ['阿文'], waitingOn: '阿文 处理中' }
+  assert.equal(participantTone(gActive, '阿文'), 'success')
+  assert.deepEqual(groupStatusSummary(gActive), { tone: 'success', text: '● 执行中：阿文' })
+  // 既无 activeBots 也无 waitingOn → 不显示状态行
+  const gNone = { ...base, activeBots: [], waitingOn: null }
+  assert.equal(groupStatusSummary(gNone), null)
+  // 仅「待主人拍板」泛化等待（不指向具体 bot）→ 黄概要、参与者均 neutral
+  const gNeeds = { ...base, activeBots: [], waitingOn: '待主人拍板' }
+  assert.equal(participantTone(gNeeds, '阿文'), 'neutral')
+  assert.deepEqual(groupStatusSummary(gNeeds), { tone: 'warning', text: '● 待主人拍板' })
+  // 含空格 bot 名不被分隔符误切（P3 边角修复）
+  const gSpace = { ...base, activeBots: [], waitingOn: '等待 Bot Alpha、gamma' }
+  assert.equal(participantTone(gSpace, 'Bot Alpha'), 'warning', '含空格 bot 名应整体命中')
+  assert.equal(participantTone(gSpace, 'Bot'), 'neutral', '不应被空格切成碎片误染')
+  assert.equal(participantTone(gSpace, 'gamma'), 'warning')
+  assert.deepEqual(groupStatusSummary(gSpace), { tone: 'warning', text: '● 等待 Bot Alpha、gamma' })
 })

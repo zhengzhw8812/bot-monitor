@@ -55,6 +55,45 @@ export const BOT_STATUS_WEIGHT: Record<BotLiveStatus, number> = {
   unknown: 0,
 }
 
+// ── A1：群聊卡片按群状态（避免同名 bot 跨群串色 + 状态行去重）──────────────
+
+function waitingBotNames(group: GroupChatSnapshot): string[] {
+  const w = (group.waitingOn ?? '').trim()
+  if (!w) return []
+  // 仅当 waitingOn 明确点名 bot（如「X 处理中」「等待 X、Y」）才参与逐 bot 着色；
+  // 「待主人拍板」等泛化文案不指向具体 bot
+  // P3 修复：分隔只按顿号/逗号（去掉 \s），防 bot 名含空格被误切；
+  // 仅剥离首尾的「等待」「处理中」并 trim
+  const stripped = w.replace(/^(等待|待)\s*/, '').replace(/\s*处理中$/, '').trim()
+  if (!stripped || stripped === w && stripped === '待主人拍板') return []
+  return stripped
+    .split(/[、,，]+/)
+    .map((t) => t.trim())
+    .filter(Boolean)
+}
+
+/** 参与 bot 徽章 tone：仅按本群 activeBots（绿）/ waitingOn（黄）着色，其余 neutral。 */
+export function participantTone(group: GroupChatSnapshot, botName: string): Tone {
+  if ((group.activeBots ?? []).includes(botName)) return 'success'
+  if (waitingBotNames(group).includes(botName)) return 'warning'
+  return 'neutral'
+}
+
+/** 群状态概要行（去重后只保留一条）：执行中（绿）优先，否则等待（黄），无则 null。 */
+export function groupStatusSummary(group: GroupChatSnapshot): { tone: Tone; text: string } | null {
+  const active = group.activeBots ?? []
+  if (active.length > 0) {
+    return { tone: 'success', text: `● 执行中：${active.join('、')}` }
+  }
+  const w = (group.waitingOn ?? '').trim()
+  if (!w) return null
+  // waitingOn 若只是 activeBots 的重复描述（如「X 处理中」）→ 视为重复，不重复展示
+  if (waitingBotNames(group).some((n) => active.includes(n))) return null
+  const cleaned = w.replace(/处理中$/, '').trim()
+  const text = cleaned.startsWith('等待') || cleaned.startsWith('待') ? `● ${cleaned}` : `● 等待 ${cleaned}`
+  return { tone: 'warning', text }
+}
+
 export function botStatusLabel(status: BotLiveStatus, paused = false): string {
   switch (status) {
     case 'working':
