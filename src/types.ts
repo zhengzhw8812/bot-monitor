@@ -20,6 +20,7 @@ export type TaskStatus =
   | 'planned'
   | 'done'
   | 'cancelled'
+  | 'failed' // V1.1 F：独立失败态（旧快照无该值仍走 unknown，向后兼容）
   | 'unknown'
 
 /** 轮询通道（分层节奏：activity 10s / tasks 30s / directory 60s）。 */

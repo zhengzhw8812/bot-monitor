@@ -7,6 +7,7 @@ import {
   cleanPromptPreview,
   fuseBots,
   STATUS_WEIGHT,
+  taskStatusRank,
 } from '../../src/worker/normalizer'
 
 const ENV = 'nas3143'
@@ -157,5 +158,16 @@ describe('P3 任务关联与去重', () => {
     // 未知字段宽容
     const tolerant = buildTasks([{ number: 1 }], [{}], [])
     assert.equal(tolerant.items[0].status, 'unknown')
+  })
+})
+
+
+describe('P3 STATUS_ORDER：failed 紧随 in_progress（waiting 之前）', () => {
+  it('排序权重 needs_you < in_progress < failed < waiting < planned < done', () => {
+    assert.ok(taskStatusRank('needs_you') < taskStatusRank('in_progress'))
+    assert.ok(taskStatusRank('in_progress') < taskStatusRank('failed'))
+    assert.ok(taskStatusRank('failed') < taskStatusRank('waiting'), 'failed 排在 waiting 之前')
+    assert.ok(taskStatusRank('waiting') < taskStatusRank('planned'))
+    assert.ok(taskStatusRank('planned') < taskStatusRank('done'))
   })
 })

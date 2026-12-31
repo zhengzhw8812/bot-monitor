@@ -36,15 +36,31 @@ export function GroupFeed() {
   )
 }
 
+/** A2-A：新动态强调窗口（5 分钟内）。 */
+const RECENT_WINDOW_MS = 5 * 60_000
+
 function GroupCard({ group }: { group: GroupChatSnapshot }) {
   const summary = groupStatusSummary(group)
+  const recent = Date.now() - group.lastActivityAt <= RECENT_WINDOW_MS
   return (
     <Box border radius="md" padding="sm" background="card">
       <Stack gap="xs">
         <Row justify="between" align="center" gap="xs">
-          <Text weight="semibold" truncate>
-            {group.title}
-          </Text>
+          <Row gap="xs" align="center">
+            {recent ? (
+              <Text size="xs" tone="accent">
+                ●
+              </Text>
+            ) : null}
+            <Text weight="semibold" truncate>
+              {group.title}
+            </Text>
+            {recent ? (
+              <Text size="xs" tone="accent">
+                刚刚
+              </Text>
+            ) : null}
+          </Row>
           <RelativeTime at={group.lastActivityAt} format="short" muted />
         </Row>
         <Row wrap gap="xs" align="center">

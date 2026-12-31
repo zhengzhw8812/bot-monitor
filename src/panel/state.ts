@@ -65,7 +65,7 @@ export async function bootstrap(): Promise<void> {
     const envs = await plugin.request('monitor.listEnvironments')
     set(environments, envs)
     const current = read(activeEnvId)
-    const target = envs.find((e) => e.environmentId === current) ?? envs[0]
+    const target = pickDefaultEnvironment(envs, current)
     if (target) {
       set(activeEnvId, target.environmentId)
       const snap = await plugin.request('monitor.getSnapshot', { environmentId: target.environmentId })
@@ -149,6 +149,18 @@ export function openGroupForBot(groupKey: string, botName: string): void {
 
 export function backHome(): void {
   set(view, { kind: 'home' })
+  // A2-D：返回总览时顺带清除 bot 联动筛选（避免带着筛选态回到总览）
+  set(selectedBot, null)
+}
+
+/**
+ * A2-E：未持久化 activeEnvId（或已失效）时，默认选第一个「远程」环境而非本机（local）；
+ * 仅当配对环境只有本机时才落本机。已持久化的有效选择保持不变。
+ */
+export function pickDefaultEnvironment(envs: readonly EnvironmentSummary[], current: string): EnvironmentSummary | undefined {
+  const saved = envs.find((e) => e.environmentId === current)
+  if (saved) return saved
+  return envs.find((e) => e.environmentId !== 'local') ?? envs[0]
 }
 
 export async function loadItemDetail(itemNumber: number): Promise<void> {
