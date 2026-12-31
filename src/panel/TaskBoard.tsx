@@ -76,6 +76,14 @@ export function TaskBoard() {
         ? allCards.filter((c) => isDoneStatus(c.status))
         : allCards.filter((c) => c.status === status)
   const { active, done } = splitDone(filtered)
+  // V1.2 B3：状态 Tab 计数（基于类型/bot/关键词过滤后的全集，不含状态页签自身筛选，
+  // 随类型/关键词/bot 过滤实时更新）
+  const countFor = (value: StatusFilter): number =>
+    value === 'all'
+      ? allCards.length
+      : value === 'done'
+        ? allCards.filter((c) => isDoneStatus(c.status)).length
+        : allCards.filter((c) => c.status === value).length
 
   return (
     <Stack gap="sm">
@@ -100,7 +108,7 @@ export function TaskBoard() {
         onChange={(v) => set(statusFilter, v as StatusFilter)}
       >
         {STATUS_TABS.map((t) => (
-          <Tab key={t.value} value={t.value} label={t.label} />
+          <Tab key={t.value} value={t.value} label={`${t.label} ${countFor(t.value)}`} />
         ))}
       </Tabs>
 

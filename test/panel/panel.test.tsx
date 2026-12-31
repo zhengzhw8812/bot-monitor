@@ -841,3 +841,46 @@ test('B2 卡片信息密度：Work 卡片仓库双字母徽章 + 分支标签，
   const text = flatText(view.tree())
   assert.ok(text.includes('bot-monitor'), '仓库全名以弱化文本伴随徽章展示')
 })
+
+test('B3 状态 Tab 计数：每页签带数量，随类型/关键词/状态筛选联动', async () => {
+  const { host } = monitorHost([env('nas3143', 'nas3143', 'online')], {
+    nas3143: normalSnapshot('nas3143'),
+  })
+  view = await mount(panel, { host })
+  await view.settled()
+  const tabLabels = (): Record<string, string> =>
+    Object.fromEntries(view!.findAll({ type: 'Tab' }).map((t) => [String(t.props.value), String(t.props.label)]))
+
+  let l = tabLabels()
+  assert.equal(l.all, '全部 3', 'all = 2 Item + 1 Work')
+  assert.equal(l.needs_you, '待拍板 1')
+  assert.equal(l.in_progress, '进行中 2', 'Item #189 + Work 均进行中')
+  assert.equal(l.waiting, '等待外部 0')
+  assert.equal(l.planned, '待办 0')
+  assert.equal(l.done, '已完成 0')
+
+  // 类型过滤 → Work 仅 1 张（进行中），计数同步更新
+  await view.select({ label: '类型' }, 'work')
+  await view.settled()
+  l = tabLabels()
+  assert.equal(l.all, '全部 1')
+  assert.equal(l.in_progress, '进行中 1')
+  assert.equal(l.needs_you, '待拍板 0')
+
+  // 状态页签切换本身不改变计数（计数基于过滤后全集，不含状态筛选）
+  await view.select({ label: '状态筛选' }, 'needs_you')
+  await view.settled()
+  l = tabLabels()
+  assert.equal(l.all, '全部 1', '状态页签切换不影响计数')
+  assert.equal(l.in_progress, '进行中 1')
+
+  // 恢复类型/状态，再输入关键词 → 计数随关键词过滤联动
+  await view.select({ label: '类型' }, 'all')
+  await view.select({ label: '状态筛选' }, 'all')
+  await view.type({ label: '关键词过滤' }, '监控面板', { replace: true })
+  await view.settled()
+  l = tabLabels()
+  assert.equal(l.all, '全部 2', '关键词匹配 Item #189 标题 + Item #122 群名 = 2')
+  assert.equal(l.needs_you, '待拍板 1')
+  assert.equal(l.in_progress, '进行中 1')
+})
