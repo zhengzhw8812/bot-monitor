@@ -2,6 +2,7 @@
 import type {
   BotActivitySnapshot,
   BotLiveStatus,
+  ChatMember,
   GroupChatSnapshot,
   HostSnapshot,
   ItemCard,
@@ -92,6 +93,18 @@ export function groupStatusSummary(group: GroupChatSnapshot): { tone: Tone; text
   const cleaned = w.replace(/处理中$/, '').trim()
   const text = cleaned.startsWith('等待') || cleaned.startsWith('待') ? `● ${cleaned}` : `● 等待 ${cleaned}`
   return { tone: 'warning', text }
+}
+
+/** A4：时间线条目 turnState 的「状态点色 + 状态文案 + Badge 色」（双编码一致）。 */
+export function turnStateMeta(state: ChatMember['turnState']): { dotTone: Tone; label: string; tone: Tone } {
+  switch (state) {
+    case 'open':
+      return { dotTone: 'success', label: '执行中', tone: 'success' }
+    case 'settled':
+      return { dotTone: 'neutral', label: '已结束', tone: 'neutral' }
+    default:
+      return { dotTone: 'warning', label: '状态未知', tone: 'warning' }
+  }
 }
 
 export function botStatusLabel(status: BotLiveStatus, paused = false): string {

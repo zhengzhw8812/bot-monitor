@@ -643,3 +643,43 @@ test('A3 顶栏关键词过滤：本地过滤群聊/bot/任务，清空恢复', 
   await view.settled()
   assert.ok(flatText(view.tree()).includes('2 个群聊'), '输入清空亦恢复全部')
 })
+
+test('A4 详情时间线紧凑卡片：状态点 + 相对时间 + 关联任务链接（只读展开详情）', async () => {
+  const snap = normalSnapshot('nas3143')
+  // 让 Item #189 归属群内参与 bot 阿文，成为其「关联任务链接」
+  snap.items[0].chatTitle = snap.groups[0].title
+  snap.items[0].ownerName = 'glm一线程序员阿文'
+  snap.items[0].question = '是否通过验收？'
+  const { host } = monitorHost([env('nas3143', 'nas3143', 'online')], { nas3143: snap })
+  view = await mount(panel, { host })
+  await view.settled()
+  await view.press({ text: '查看详情' })
+  await view.settled()
+
+  // 状态点：阿文 open → success；项目经理 settled → neutral
+  const dots = view.findAll({ type: 'Text' }).filter((t) => t.text === '●')
+  assert.ok(dots.length >= 2, '时间线每条应有状态点 ●')
+  const dotTones = new Set(dots.map((d) => d.props.tone))
+  assert.ok(dotTones.has('success'), '执行中条目状态点 success')
+  assert.ok(dotTones.has('neutral'), '已结束条目状态点 neutral')
+  // 相对时间组件仍渲染
+  assert.ok(view.findAll({ type: 'RelativeTime' }).length >= 2, '时间线卡片保留相对时间')
+  // 关联任务链接（可点击 Link，只读）
+  const link = view.findAll({ type: 'Link' }).find((l) => l.text.includes('关联 #189'))
+  assert.ok(link, '参与 bot 卡片内展示关联任务链接')
+  assert.ok(link!.text.includes('Orca 监控面板 V1'))
+  // 点击链接 → 只读展开关联详情（question + linkedWorks）
+  await view.press({ text: link!.text })
+  await view.settled()
+  const text = flatText(view.tree())
+  assert.ok(text.includes('待拍板：是否通过验收？'), '展开显示待拍板问题')
+  assert.ok(text.includes('关联 Work（1）') && text.includes('数据层 worker 开发'), '展开显示关联 Work')
+  // 只读：详情仍无输入/写控件（仅 TopBar 搜索框一个 Input）
+  const types = collectTypes(view.tree(), new Set<string>())
+  for (const banned of ['Textarea', 'Switch', 'Checkbox', 'Slider', 'RadioGroup']) {
+    assert.ok(!types.has(banned), `详情不得出现 ${banned}`)
+  }
+  assert.equal(view.findAll({ type: 'Input' }).length, 1, '仅 TopBar 搜索 Input')
+  const interactive = interactiveTexts(view)
+  assert.ok(!WRITE_VERB.test(interactive), `交互控件不得含写操作文案: ${interactive}`)
+})
