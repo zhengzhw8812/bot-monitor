@@ -206,16 +206,33 @@ export function fuseBots(
 
 /** V1.2 B2：从 raw.repo 或 workspace/path 末段提取仓库/工作区名（无则 null）。 */
 export function repoNameOf(raw: RawJson): string | null {
-  if (typeof raw.repo === 'string' && raw.repo.trim()) return raw.repo.trim()
-  const ws = typeof raw.workspace === 'string' ? raw.workspace : typeof raw.path === 'string' ? raw.path : ''
-  const norm = ws.replace(/\\/g, '/')
+  // 路径判定必须优先于 raw.repo：真实 worktree ps 的 botHome 条目自带 repo="Bots"/
+  // "Home"（非真实仓库），若先看 raw.repo 会直接把 Bots/Home 当成仓库名。
+  const wsRaw = typeof raw.workspace === 'string' ? raw.workspace : typeof raw.path === 'string' ? raw.path : ''
+  const norm = wsRaw.replace(/\\/g, '/')
+  // bot home（~/.orca/bots/*，含 bot-N / glm / glm-2 / group-*）/ home thread（~/.orca/threads/*）→ null
+  if (/(^|\/)\.orca\/(bots|threads)(\/|$)/i.test(norm)) return null
+  if (typeof raw.repo === 'string' && raw.repo.trim()) {
+    const r = raw.repo.trim()
+    if (/^bot-\d+$/i.test(r)) return null // ^bot-\d+$ 兜底
+    return r
+  }
   const parts = norm.replace(/[\/]+$/, '').split('/').filter(Boolean)
   const base = parts.length > 0 ? parts[parts.length - 1] : ''
-  if (!base || base === '.') return null
-  // bot home worktree（如 ~/.orca/bots/bot-7、bot-10）不是真实仓库：
-  // 路径含 /.orca/bots/ 或末段匹配 ^bot-\d+$ → 返回 null（不渲染无意义的 BO 徽章）
-  if (/\/\.orca\/bots\//i.test(norm) || /^bot-\d+$/i.test(base)) return null
+  if (!base || base === '.' || /^bot-\d+$/i.test(base)) return null
   return base
+}
+
+/** V1.2 B2 修复：只收真实 git 工作树（排除 botHome/folder-workspace/群目录/Home 等非 git 条目）。 */
+function isRealGitWorktree(wt: RawJson): boolean {
+  if (!wt || typeof wt !== 'object') return false
+  const kind = typeof wt.workspaceKind === 'string' ? wt.workspaceKind : ''
+  if (kind && kind !== 'git') return false // folder-workspace 等（含 botHome/群目录/Home）
+  if (wt.botHome === true) return false
+  const p = typeof wt.path === 'string' ? wt.path.replace(/\\/g, '/') : ''
+  if (/(^|\/)\.orca\/(bots|threads)(\/|$)/i.test(p)) return false
+  // workspaceKind 缺失的老版本：以上兜底条件过后视为 git 工作树
+  return true
 }
 
 /** P3：items/works 归一化 + 关联去重（AC-F4-3）。 */
@@ -260,7 +277,7 @@ export function buildTasks(
     })
   }
   for (const wt of worktrees ?? []) {
-    if (!wt || wt.workspaceKind === 'botHome') continue
+    if (!isRealGitWorktree(wt)) continue
     const id = String(wt.worktreeId ?? wt.id ?? '')
     if (!id || byWork.has(id)) continue
     const linked = Array.isArray(wt.linkedItems) && wt.linkedItems.length > 0 ? wt.linkedItems[0] : null
