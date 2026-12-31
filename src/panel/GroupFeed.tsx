@@ -1,7 +1,7 @@
 // P1 群聊最新动态：按最后活跃时间倒序的只读卡片列表（AC-F2-1 / F2-2 / F2-3）。
 import { Badge, Box, Button, EmptyState, Heading, RelativeTime, Row, Skeleton, Stack, Text, read } from 'orca'
 import type { GroupChatSnapshot } from '../types'
-import { botRelatedGroups, botStatusTone, sortGroups, type Tone } from './format'
+import { botRelatedGroups, groupStatusSummary, participantTone, sortGroups } from './format'
 import { activeSnapshot, openGroup, openGroupForBot, selectedBot } from './state'
 
 export function GroupFeed() {
@@ -9,9 +9,6 @@ export function GroupFeed() {
   const bot = read(selectedBot)
   const all = snap ? sortGroups(snap.groups) : []
   const groups = bot ? botRelatedGroups(all, bot) : all
-  // 参与 bot 徽章着色：取自快照 BotActivitySnapshot 状态，与 P2 Bot 活动流同色（全局一致）
-  const toneByBot = new Map<string, Tone>()
-  for (const b of snap?.bots ?? []) toneByBot.set(b.botName, botStatusTone(b.status))
 
   return (
     <Stack gap="sm">
@@ -33,13 +30,14 @@ export function GroupFeed() {
           icon="bell"
         />
       ) : (
-        groups.map((g) => <GroupCard key={g.groupKey} group={g} toneByBot={toneByBot} />)
+        groups.map((g) => <GroupCard key={g.groupKey} group={g} />)
       )}
     </Stack>
   )
 }
 
-function GroupCard({ group, toneByBot }: { group: GroupChatSnapshot; toneByBot: Map<string, Tone> }) {
+function GroupCard({ group }: { group: GroupChatSnapshot }) {
+  const summary = groupStatusSummary(group)
   return (
     <Box border radius="md" padding="sm" background="card">
       <Stack gap="xs">
@@ -50,21 +48,20 @@ function GroupCard({ group, toneByBot }: { group: GroupChatSnapshot; toneByBot: 
           <RelativeTime at={group.lastActivityAt} format="short" muted />
         </Row>
         <Row wrap gap="xs" align="center">
-          {group.activeBots.length > 0 ? (
-            <Badge tone="success">执行中：{group.activeBots.join('、')}</Badge>
-          ) : null}
-          {group.waitingOn ? <Badge tone="warning">{group.waitingOn}</Badge> : null}
-          {/* 参与 bot 徽章：药丸观感 + 可点击 + 按该 bot 当前状态着色。
+          {/* A1 状态行去重：只保留一条概要（● 执行中：X 绿 / ● 等待 X 黄 / 无则不显示）；
+              waitingOn 与 activeBots 指向同一 bot 时不再重复展示。 */}
+          {summary ? <Badge tone={summary.tone}>{summary.text}</Badge> : null}
+          {/* 参与 bot 徽章：药丸观感 + 可点击 + 按「本群」状态着色（A1）。
               Orca 组件 schema 约束：Badge 无交互属性（props 仅 tone）；Button/Link 仅接受文本子节点
               （嵌套 Badge 会被拒渲染：Button accepts only text）；ListItem 必须是 List 直接子项。
-              因此用 outline+sm 按钮承载点击（tone 取 botStatusTone(该 bot 状态)，与 P2 Bot 活动流同色；
-              快照无该 bot 数据时 neutral），保留 tooltip/悬停态。 */}
+              因此用 outline+sm 按钮承载点击；tone 仅本群 activeBots→success / waitingOn→warning，
+              其余 neutral（同名 bot 在其他群不串色），保留 tooltip/悬停态。 */}
           {group.participants.map((p) => (
             <Button
               key={p.botName}
               size="sm"
               variant="outline"
-              tone={toneByBot.get(p.botName) ?? 'neutral'}
+              tone={participantTone(group, p.botName)}
               tooltip={`查看 ${p.botName} 在该群的最新动态`}
               onPress={() => openGroupForBot(group.groupKey, p.botName)}
             >
