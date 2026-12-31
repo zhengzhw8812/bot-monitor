@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {
   aggregateGroups,
   buildTasks,
+  repoNameOf,
   cleanPromptPreview,
   fuseBots,
   STATUS_WEIGHT,
@@ -170,5 +171,36 @@ describe('P3 STATUS_ORDER：failed 紧随 in_progress（waiting 之前）', () =
     assert.ok(taskStatusRank('failed') < taskStatusRank('waiting'), 'failed 排在 waiting 之前')
     assert.ok(taskStatusRank('waiting') < taskStatusRank('planned'))
     assert.ok(taskStatusRank('planned') < taskStatusRank('done'))
+  })
+})
+
+
+describe('B2 修复：botHome worktree 路径不产生 repo 徽章', () => {
+  it('botHome 路径 → repo null；真实仓库路径照常提取', () => {
+    // bot home worktree（~/.orca/bots/bot-N）→ null
+    assert.equal(repoNameOf({ workspace: '/home/tony/.orca/bots/bot-7' }), null, '/.orca/bots/bot-7 → null')
+    assert.equal(repoNameOf({ path: '/home/tony/.orca/bots/bot-10/home' }), null, '含 /.orca/bots/ 的路径 → null')
+    assert.equal(repoNameOf({ workspace: 'bot-12' }), null, '末段 ^bot-\\d+$ → null')
+    assert.equal(repoNameOf({ workspace: 'C:\\Users\\x\\.orca\\bots\\bot-3' }), null, 'Windows 路径同样识别')
+    // 真实仓库路径照常
+    assert.equal(repoNameOf({ workspace: '/home/tony/workspace/bot-monitor' }), 'bot-monitor')
+    assert.equal(repoNameOf({ path: '/vol1/workspace/allpack/' }), 'allpack')
+    assert.equal(repoNameOf({ repo: 'filee' }), 'filee', '显式 repo 优先')
+    assert.equal(repoNameOf({ repo: 'bot-1' }), 'bot-1', '显式 repo 字段原样返回')
+    // buildTasks：work list 元素 workspace 指向 botHome → repo null；真实仓库 worktree repo 正常
+    const { works } = buildTasks(
+      [],
+      [
+        { id: 'w-bot-home', title: 'botHome 工作', state: 'working', workspace: '/home/tony/.orca/bots/bot-7' },
+        { id: 'w-real-ws', title: '真实工作区', state: 'working', workspace: '/home/tony/workspace/bot-monitor' },
+      ],
+      [
+        { worktreeId: 'wt-1', bot: '阿文', branch: 'feat/x', status: 'working', repo: 'bot-monitor' },
+      ],
+    )
+    const byId = Object.fromEntries(works.map((w) => [w.workId, w]))
+    assert.equal(byId['w-bot-home'].repo, null, 'botHome 路径 work repo null（不渲染 BO 徽章）')
+    assert.equal(byId['w-real-ws'].repo, 'bot-monitor', '真实 workspace 路径照常提取')
+    assert.equal(byId['wt-1'].repo, 'bot-monitor', '真实仓库 worktree repo 正常')
   })
 })
