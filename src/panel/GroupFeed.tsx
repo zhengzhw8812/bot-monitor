@@ -57,23 +57,21 @@ const RECENT_WINDOW_MS = 5 * 60_000
 function GroupCard({ group }: { group: GroupChatSnapshot }) {
   const summary = groupStatusSummary(group)
   const recent = Date.now() - group.lastActivityAt <= RECENT_WINDOW_MS
-  // 标题圆点着色：按群状态（与状态栏同色：执行中 success / 等待 warning），
-  // 无状态但 5 分钟内活跃 → accent；两者皆无 → 不渲染圆点。
-  // 渲染用 Box 色块（background=tone + radius=full 8×8）：实测宿主上 Text tone 对
-  // 单字符「●」不显色（显示为白色），Box background tone 已由状态栏验证可见。
+  // 标题圆点着色（三态语义不变）：按群状态（与状态栏同色：执行中 success / 等待 warning），
+  // 无状态但 5 分钟内活跃 → accent；两者皆无 → 不渲染。
+  // 载体：Badge tone={dotTone}（真机实证 Badge 背景着色明显可见；Text tone 与 Box 8×8
+  // tint 色块在宿主主题下均显白/灰，故弃用）。圆点与「刚刚」合并为一个 Badge 减少元素：
+  // 近期活跃时「● 刚刚」，仅有状态但非近期时「●」。
   const dotTone: Tone | null = summary ? summary.tone : recent ? 'accent' : null
   return (
     <Box border radius="md" padding="sm" background="card">
       <Stack gap="xs">
         <Row justify="between" align="center" gap="xs">
           <Row gap="xs" align="center">
-            {dotTone ? (
-              <Box background={dotTone} radius="full" width={8} height={8} />
-            ) : null}
+            {dotTone ? <Badge tone={dotTone}>{recent ? '● 刚刚' : '●'}</Badge> : null}
             <Text weight="semibold" truncate>
               {group.title}
             </Text>
-            {recent ? <Badge tone={dotTone ?? 'accent'}>刚刚</Badge> : null}
           </Row>
           <RelativeTime at={group.lastActivityAt} format="short" muted />
         </Row>

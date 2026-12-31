@@ -522,9 +522,9 @@ test('状态栏/参与徽章纯函数：waitingOn 解析准确、执行中优先
   assert.equal(participantTone(gSpace, 'gamma'), 'warning')
 })
 
-test('A2-A/标题圆点：按群状态着色（success/warning），无状态但 5 分钟内活跃 → accent，均无则不渲染', async () => {
+test('A2-A/标题圆点：Badge 载体三态着色（success/warning/accent），均无则不渲染', async () => {
   const snap = normalSnapshot('nas3143')
-  // 群 1：近期活跃且无状态（activeBots=[] waitingOn=null）→ accent 圆点 +「刚刚」
+  // 群 1：近期活跃且无状态（activeBots=[] waitingOn=null）→ accent Badge「● 刚刚」
   snap.groups[0].activeBots = []
   snap.groups[0].waitingOn = null
   snap.groups[0].lastActivityAt = Date.now() - 60_000
@@ -532,7 +532,7 @@ test('A2-A/标题圆点：按群状态着色（success/warning），无状态但
   snap.groups[1].activeBots = []
   snap.groups[1].waitingOn = null
   snap.groups[1].lastActivityAt = Date.now() - 30 * 60_000
-  // 群 3：近期活跃且有状态（等待）→ warning 圆点 + warning「刚刚」
+  // 群 3：近期活跃且有状态（等待）→ warning Badge「● 刚刚」
   snap.groups.push({
     ...snap.groups[0],
     groupKey: 'nas3143::等待态群',
@@ -545,36 +545,38 @@ test('A2-A/标题圆点：按群状态着色（success/warning），无状态但
   view = await mount(panel, { host })
   await view.settled()
 
-  // 圆点改为 Box 色块（radius=full 8×8，background=tone）
-  const dotBoxes = view.findAll({ type: 'Box' }).filter((b) => b.props.radius === 'full' && b.props.width === 8)
-  assert.equal(dotBoxes.length, 2, '仅 2 个有状态/近活跃的群渲染圆点（30 分钟前的群不显示）')
-  const dotTones = dotBoxes.map((b) => b.props.background).sort()
-  assert.deepEqual(dotTones, ['accent', 'warning'].sort(), '无状态近活跃→accent；等待态→warning')
-  assert.equal(dotBoxes[0].props.height, 8, '圆点尺寸 8×8')
-
-  // 「刚刚」随圆点同色（Badge tone）
-  const justNow = view.findAll({ type: 'Badge' }).filter((b) => b.text === '刚刚')
-  assert.equal(justNow.length, 2, '两个近期活跃群显示「刚刚」')
-  assert.deepEqual(justNow.map((b) => b.props.tone).sort(), ['accent', 'warning'].sort(), '「刚刚」与圆点同色')
-  // 不再有旧的 Text「●」圆点
-  assert.equal(view.findAll({ type: 'Text' }).filter((t) => t.text === '●').length, 0, '旧 Text ● 圆点已替换')
+  // 圆点载体 = Badge tone（真机可见）；旧 Box 8×8 tint 色块与 Text ● 均已弃用
+  const dotBadges = view.findAll({ type: 'Badge' }).filter((b) => b.text.startsWith('●'))
+  assert.equal(dotBadges.length, 2, '仅 2 个有状态/近活跃的群渲染圆点 Badge（30 分钟前的群不显示）')
+  assert.deepEqual(dotBadges.map((b) => b.props.tone).sort(), ['accent', 'warning'].sort(), '无状态近活跃→accent；等待态→warning')
+  assert.ok(dotBadges.every((b) => b.text === '● 刚刚'), '近期活跃群圆点与「刚刚」合并为一个 Badge「● 刚刚」')
+  assert.equal(view.findAll({ type: 'Box' }).filter((b) => b.props.radius === 'full' && b.props.width === 8).length, 0, '旧 Box 8×8 色块已移除')
+  assert.equal(view.findAll({ type: 'Text' }).filter((t) => t.text === '●').length, 0, '旧 Text ● 圆点已移除')
 })
 
-test('标题圆点：执行中群 → success（与状态栏同色）', async () => {
+test('标题圆点：执行中群 → success（与状态栏同色）；非近期但有状态 → 单「●」Badge', async () => {
   const snap = normalSnapshot('nas3143')
-  // 群 1：默认 activeBots ['glm一线程序员阿文'] → summary success
+  // 群 1：默认 activeBots ['glm一线程序员阿文'] 且近期活跃 → summary success →「● 刚刚」success
   snap.groups[0].lastActivityAt = Date.now() - 60_000
   snap.groups[1].activeBots = []
   snap.groups[1].waitingOn = null
   snap.groups[1].lastActivityAt = Date.now() - 30 * 60_000
+  // 群 3：有执行状态但 60 分钟前活跃 → dotTone=success、非近期 → 仅「●」Badge
+  snap.groups.push({
+    ...snap.groups[0],
+    groupKey: 'nas3143::旧执行态群',
+    title: '旧执行态群',
+    activeBots: ['项目经理'],
+    waitingOn: null,
+    lastActivityAt: Date.now() - 60 * 60_000,
+  })
   const { host } = monitorHost([env('nas3143', 'nas3143', 'online')], { nas3143: snap })
   view = await mount(panel, { host })
   await view.settled()
-  const dotBoxes = view.findAll({ type: 'Box' }).filter((b) => b.props.radius === 'full' && b.props.width === 8)
-  assert.equal(dotBoxes.length, 1)
-  assert.equal(dotBoxes[0].props.background, 'success', '执行中 → success 圆点')
-  const justNow = view.findAll({ type: 'Badge' }).find((b) => b.text === '刚刚')
-  assert.equal(justNow!.props.tone, 'success', '「刚刚」与圆点同为 success')
+  const dotBadges = view.findAll({ type: 'Badge' }).filter((b) => b.text.startsWith('●'))
+  assert.equal(dotBadges.length, 2)
+  assert.deepEqual(dotBadges.map((b) => b.props.tone), ['success', 'success'], '两群状态均为 success')
+  assert.deepEqual(dotBadges.map((b) => b.text).sort(), ['●', '● 刚刚'].sort(), '非近期仅「●」，近期合并「● 刚刚」')
 })
 
 test('A2-F failed 独立状态：TaskStatus failed 展示「失败」danger 标签', async () => {
