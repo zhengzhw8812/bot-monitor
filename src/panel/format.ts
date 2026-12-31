@@ -73,13 +73,6 @@ function waitingBotNames(group: GroupChatSnapshot): string[] {
     .filter(Boolean)
 }
 
-/** 参与 bot 徽章 tone：仅按本群 activeBots（绿）/ waitingOn（黄）着色，其余 neutral。 */
-export function participantTone(group: GroupChatSnapshot, botName: string): Tone {
-  if ((group.activeBots ?? []).includes(botName)) return 'success'
-  if (waitingBotNames(group).includes(botName)) return 'warning'
-  return 'neutral'
-}
-
 /** 群状态概要行（去重后只保留一条）：执行中（绿）优先，否则等待（黄），无则 null。 */
 export function groupStatusSummary(group: GroupChatSnapshot): { tone: Tone; text: string } | null {
   const active = group.activeBots ?? []
